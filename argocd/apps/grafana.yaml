@@ -1,0 +1,52 @@
+# 화면. Loki(앱 로그)와 CloudWatch(AWS 지표, IRSA 역할 grafana)를 본다.
+# 관리자 계정은 ExternalSecret grafana-admin(Secrets Manager)에서 읽는다.
+# 차트: grafana-community/helm-charts grafana 15.1.0 (앱 13.4.0). 옛 grafana/helm-charts의 grafana 차트는 deprecated.
+# values: https://raw.githubusercontent.com/grafana-community/helm-charts/grafana-15.1.0/charts/grafana/values.yaml
+# 화면 열기: kubectl -n observability port-forward svc/grafana 3000:80
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: grafana
+    targetRevision: 15.1.0
+    helm:
+      valuesObject:
+        priorityClassName: venfit-platform
+        serviceAccount:
+          create: false
+          name: grafana # IRSA: CloudWatch 지표 읽기
+        admin:
+          existingSecret: grafana-admin
+          userKey: admin-user
+          passwordKey: admin-password
+        persistence:
+          enabled: false # 대시보드는 설정으로 관리한다
+        testFramework:
+          enabled: false
+        datasources:
+          datasources.yaml:
+            apiVersion: 1
+            datasources:
+              - name: Loki
+                type: loki
+                uid: loki
+                access: proxy
+                url: http://loki-gateway.observability.svc.cluster.local
+                isDefault: true
+              - name: CloudWatch
+                type: cloudwatch
+                uid: cloudwatch
+                access: proxy
+                jsonData:
+                  authType: default # IRSA
+                  defaultRegion: ap-northeast-2
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}

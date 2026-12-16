@@ -35,7 +35,7 @@
 
 ## 처음 연결하는 순서 (인프라 apply 뒤, 사람이 실행)
 
-1. `platform/overlays/customer-a/service-accounts.yaml`의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
+1. `platform/overlays/customer-a/service-accounts.yaml`과 `argocd/apps/loki.yaml`의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
 2. 이 레포는 공개라 Argo CD에 따로 접근을 등록하지 않아도 읽을 수 있다.
 3. `kubectl apply -n argocd -f argocd/root.yaml`
 4. Argo CD 화면(`kubectl -n argocd port-forward svc/argo-cd-argocd-server 8080:80`)에서 `platform`이 Synced인지 본다.
@@ -72,6 +72,21 @@
 - 새 통신이 필요하면 이 파일에 규칙을 더하는 PR을 올린다. 정책이 없으면 막힌다.
 - `cicd`, `argocd`, `kube-system`에는 정책을 두지 않는다(인프라가 설치한 도구).
 
+## 관측·점검 도구 (`argocd/apps/`, 네임스페이스 `observability`)
+
+| 앱 | 차트 (저장소) | 하는 일 |
+|---|---|---|
+| `loki` | loki 22.1.1 (grafana-community) | 앱 로그 저장. 파드 1개 + S3 `loki` 버킷(IRSA `loki`), 30일 보관 |
+| `grafana` | grafana 15.1.0 (grafana-community) | 화면. Loki, CloudWatch(IRSA `grafana`). 관리자는 `grafana-admin` 비밀 값 |
+| `fluent-bit` | fluent-bit 0.59.0 (fluent) | 노드마다 컨테이너 로그를 Loki로 보낸다 |
+| `falco` | falco 9.2.2 (falcosecurity) | 실행 중 위협 탐지(modern eBPF). 결과는 로그로 Loki에 |
+| `trivy-operator` | trivy-operator 0.39.0 (aquasecurity) | 이미지 취약점·설정·권한 점검. 결과는 쿠버네티스 자원 |
+
+- 모두 우선순위 `venfit-platform`. 노드가 작아(t3.large) 캐시·테스트 파드는 끄고, 점검 작업은 한 번에 하나만 돈다.
+- Grafana 화면: `kubectl -n observability port-forward svc/grafana 3000:80`
+- `loki.yaml`의 버킷 이름에도 `ACCOUNT_ID`가 있다. 서비스 계정과 같은 PR에서 바꾼다.
+- Phoenix(LLM 추적)는 에이전트 팀이 정한 뒤 더한다.
+
 ## 자동 검사
 
 PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌린다. 클러스터에는 접속하지 않는다.
@@ -96,5 +111,5 @@ kubectl kustomize platform/overlays/customer-a
 
 ## 나중에 할 것
 
-- 앱별 배포 설정(`apps/`), 관측(Fluent Bit·Loki·Grafana·Phoenix)과 점검(Falco·Trivy Operator) 차트
+- 앱별 배포 설정(`apps/`), Phoenix(LLM 추적)
 - 네트워크 정책 포트 좁히기(앱 포트가 정해진 뒤)
