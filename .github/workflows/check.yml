@@ -1,0 +1,42 @@
+# 배포 설정 자동 검사: PR과 main 반영 때 돈다. 클러스터에는 접속하지 않는다.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  KUSTOMIZE_VERSION: "5.8.3"   # https://github.com/kubernetes-sigs/kustomize/releases/tag/kustomize%2Fv5.8.3
+  KUBECONFORM_VERSION: "0.8.0" # https://github.com/yannh/kubeconform/releases/tag/v0.8.0
+  KUBERNETES_VERSION: "1.35.0" # INFRA-CUSTOMER EKS 1.35
+  # Argo CD·External Secrets 형식(CRD). 바뀌지 않게 커밋을 고정한다
+  CRDS_CATALOG_REF: "c8d113b36f975e6aa942b34a80a2074d242dea08"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 도구 설치 (체크섬 확인)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP"
+          K=kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz
+          curl -fsSLO "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/$K"
+          curl -fsSL -o kustomize_checksums.txt "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/checksums.txt"
+          grep " $K\$" kustomize_checksums.txt | sha256sum -c -
+          tar -xzf "$K" -C bin kustomize
+          C=kubeconform-linux-amd64.tar.gz
+          curl -fsSLO "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/$C"
+          curl -fsSL -o kubeconform_checksums.txt "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/CHECKSUMS"
+          grep " $C\$" kubeconform_checksums.txt | sha256sum -c -
+          tar -xzf "$C" -C bin kubeconform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: 검사
+        run: scripts/check.sh

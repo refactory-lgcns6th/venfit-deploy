@@ -40,7 +40,16 @@
 3. `kubectl apply -n argocd -f argocd/root.yaml`
 4. Argo CD 화면(`kubectl -n argocd port-forward svc/argo-cd-argocd-server 8080:80`)에서 `platform`이 Synced인지 본다.
 
-## 로컬 확인
+## 자동 검사
+
+PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌린다. 클러스터에는 접속하지 않는다.
+
+1. 비밀 값 파일(`.env`, `*.tfvars`, `*.tfstate`)이 없는지
+2. `platform/overlays/*`, `apps/*`(kustomization.yaml이 있는 폴더)가 렌더되는지(kustomize 5.8.3)
+3. 렌더 결과와 `argocd/`가 쿠버네티스 1.35 형식에 맞는지(kubeconform 0.8.0, Argo CD·External Secrets 형식 포함)
+4. 평문 `Secret`이 없는지(비밀 값은 `ExternalSecret`으로만)
+
+로컬에서는 kustomize와 kubeconform을 설치한 뒤 `scripts/check.sh`를 돌린다. 렌더만 볼 때는:
 
 ```
 kubectl kustomize platform/overlays/customer-a
@@ -56,4 +65,3 @@ kubectl kustomize platform/overlays/customer-a
 
 - 앱별 배포 설정(`apps/`), 관측(Fluent Bit·Loki·Grafana·Phoenix)과 점검(Falco·Trivy Operator) 차트
 - NetworkPolicy: 네임스페이스마다 기본 거부. 온프레미스 대역(10.40.0.0/16)으로는 `venfit-erp`만, 바깥으로는 공공데이터포털(국세청 조회) 등 필요한 곳만
-- PR 검사(CI): 렌더 확인과 매니페스트 검사
