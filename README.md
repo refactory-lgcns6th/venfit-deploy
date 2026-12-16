@@ -1,6 +1,6 @@
 # venfit-deploy
 
-**사내 설치형 벤핏의 배포 설정 레포**(비공개). Argo CD가 이 레포를 지켜보다가, 여기 적힌 대로 고객사 EKS에 앱을 올린다(GitOps).
+**사내 설치형 벤핏의 배포 설정 레포**(공개). Argo CD가 이 레포를 지켜보다가, 여기 적힌 대로 고객사 EKS에 앱을 올린다(GitOps).
 
 ```
 앱 레포(BE·FE·AGENT 등) → Jenkins(EKS cicd) → ECR → 이 레포의 이미지 태그 변경 → Argo CD(EKS argocd) → EKS
@@ -36,13 +36,14 @@
 ## 처음 연결하는 순서 (인프라 apply 뒤, 사람이 실행)
 
 1. `platform/overlays/customer-a/service-accounts.yaml`의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
-2. 이 레포가 비공개이므로 Argo CD에 읽기 전용 접근을 등록한다(읽기 전용 배포 키 등). 방법은 팀에서 정한다.
+2. 이 레포는 공개라 Argo CD에 따로 접근을 등록하지 않아도 읽을 수 있다.
 3. `kubectl apply -n argocd -f argocd/root.yaml`
 4. Argo CD 화면(`kubectl -n argocd port-forward svc/argo-cd-argocd-server 8080:80`)에서 `platform`이 Synced인지 본다.
 
 ## 자동 검사
 
 PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌린다. 클러스터에는 접속하지 않는다.
+**main에는 이 검사(`check`)가 필수로 걸려 있다.** 통과하지 않은 PR은 병합할 수 없다.
 
 1. 비밀 값 파일(`.env`, `*.tfvars`, `*.tfstate`)이 없는지
 2. `platform/overlays/*`, `apps/*`(kustomization.yaml이 있는 폴더)가 렌더되는지(kustomize 5.8.3)
@@ -57,7 +58,7 @@ kubectl kustomize platform/overlays/customer-a
 
 ## 하지 않는 것
 
-- 비밀 값, `.env`, `*.tfvars`, `*.tfstate`를 커밋하지 않는다. 비밀 값은 Secrets Manager에 두고 `ExternalSecret`으로 가져온다.
+- **공개 레포다.** 누구나 볼 수 있다는 전제로 쓴다. 비밀 값, `.env`, `*.tfvars`, `*.tfstate`를 커밋하지 않는다. 비밀 값은 Secrets Manager에 두고 `ExternalSecret`으로 가져온다.
 - AWS 자원(IAM, S3, RDS 등)은 여기서 만들지 않는다(INFRA-CUSTOMER).
 - `main`에 바로 push하지 않는다. 이슈 → 브랜치 → PR(org 규칙).
 
