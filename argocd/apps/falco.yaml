@@ -1,0 +1,29 @@
+# 실행 중 위협 탐지. 노드마다 하나, modern eBPF 드라이버(AL2023 커널). 결과는 표준 출력 → Fluent Bit → Loki.
+# 차트: falcosecurity/charts falco 9.2.2 (앱 0.45.2).
+# values: https://raw.githubusercontent.com/falcosecurity/charts/falco-9.2.2/charts/falco/values.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: falco
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://falcosecurity.github.io/charts
+    chart: falco
+    targetRevision: 9.2.2
+    helm:
+      valuesObject:
+        podPriorityClassName: venfit-platform # 이 차트는 priorityClassName이 아니라 이 키를 쓴다
+        driver:
+          kind: modern_ebpf
+        tty: false
+        falco:
+          json_output: true
+        falcosidekick:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
