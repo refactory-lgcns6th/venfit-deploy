@@ -17,6 +17,8 @@ spec:
     helm:
       valuesObject:
         priorityClassName: venfit-platform
+        testFramework:
+          enabled: false # 시험용 파드를 만들지 않는다
         config:
           inputs: |
             [INPUT]
