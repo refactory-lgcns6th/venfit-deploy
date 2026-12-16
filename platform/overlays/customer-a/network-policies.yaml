@@ -1,0 +1,207 @@
+# 네트워크 정책 기본안 (VPC CNI 네트워크 정책, INFRA-CUSTOMER eks.tf에서 켬).
+# 고객사 A 대역: 벤핏 VPC 10.30.0.0/16(vpc_cidr), 온프레미스 10.40.0.0/16(onprem_cidr). 대역이 바뀌면 같이 고친다.
+#
+# 원칙
+#   1. 네임스페이스마다 기본 거부(default-deny)
+#   2. 모두 DNS(kube-system kube-dns 53)와 같은 네임스페이스 안 통신은 연다
+#   3. 네임스페이스 사이와 바깥은 필요한 것만 (<ns>-traffic)
+#   4. 온프레미스(ERP·메일)로는 venfit-erp만 나간다
+#   5. venfit-crawl은 VPC 안·온프레미스·메타데이터 주소(169.254.169.254)를 막는다
+# 포트는 앱이 정해지면 좁힌다. 지금은 네임스페이스 단위로만 연다.
+#
+# 통신 그림
+#   내부 ALB(VPC 안) → venfit-app → venfit-agent / venfit-erp / venfit-crawl
+#   venfit-agent → venfit-app(백엔드 도구 API), Bedrock(443)
+#   venfit-erp → 온프레미스(ERP·메일)
+#   업무 네임스페이스 → observability(추적·로그)
+
+# ---------- 1·2. 모든 업무 네임스페이스 공통 ----------
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: venfit-app}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: venfit-erp}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: venfit-agent}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: venfit-crawl}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: observability}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns-and-same-namespace, namespace: venfit-app}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns-and-same-namespace, namespace: venfit-erp}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns-and-same-namespace, namespace: venfit-agent}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns-and-same-namespace, namespace: venfit-crawl}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns-and-same-namespace, namespace: observability}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+
+# ---------- 3. 네임스페이스별 ----------
+---
+# 웹·백엔드: 내부 ALB(VPC 안 주소)에서 받는다. 다른 업무 네임스페이스, RDS(5432), AWS API·중앙 배포 API(443)로 나간다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: app-traffic, namespace: venfit-app}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ipBlock: {cidr: 10.30.0.0/16}}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-agent}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-erp}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-crawl}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+    - to: [{ipBlock: {cidr: 10.30.0.0/16}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# 에이전트·Redis: 백엔드에서만 받는다. 백엔드 도구 API, 관측, Bedrock(443)으로 나간다. ERP·메일·DB·웹은 직접 부르지 않는다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-traffic, namespace: venfit-agent}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-app}}
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-app}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.30.0.0/16, 10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# ERP 어댑터: 백엔드에서만 받는다. 온프레미스(ERP·메일)와 관측으로만 나간다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: erp-traffic, namespace: venfit-erp}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-app}}
+  egress:
+    - to: [{ipBlock: {cidr: 10.40.0.0/16}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+---
+# 웹 탐색: 백엔드에서만 받는다. 바깥 인터넷(80·443)만 나가고 VPC 안·온프레미스·메타데이터 주소는 막는다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: crawl-traffic, namespace: venfit-crawl}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-app}}
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.30.0.0/16, 10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
+---
+# 관측: 업무 네임스페이스에서 받는다. 쿠버네티스 API·RDS(Phoenix)·S3(Loki)·CloudWatch·Slack으로 나간다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: observability-traffic, namespace: observability}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-app}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-erp}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-agent}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-crawl}}
+  egress:
+    - to: [{ipBlock: {cidr: 10.30.0.0/16}}]
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 5432}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]

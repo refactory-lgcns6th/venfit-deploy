@@ -16,7 +16,7 @@
 | `argocd/root.yaml` | 앱 묶음(app of apps). 처음 한 번만 사람이 적용한다 |
 | `argocd/apps/` | Argo CD Application 목록. 파일을 더하면 자동 등록된다 |
 | `platform/base/` | 네임스페이스 5개, 네임스페이스별 `SecretStore` |
-| `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석 |
+| `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`) |
 | `apps/` | 앱별 배포 설정. 규칙은 [apps/README.md](apps/README.md) |
 
 ## 인프라와 맞춰야 하는 이름 (INFRA-CUSTOMER 기준)
@@ -39,6 +39,38 @@
 2. 이 레포는 공개라 Argo CD에 따로 접근을 등록하지 않아도 읽을 수 있다.
 3. `kubectl apply -n argocd -f argocd/root.yaml`
 4. Argo CD 화면(`kubectl -n argocd port-forward svc/argo-cd-argocd-server 8080:80`)에서 `platform`이 Synced인지 본다.
+
+## 비밀 값 가져오기
+
+`external-secrets.yaml`이 Secrets Manager 비밀 값을 같은 네임스페이스의 쿠버네티스 Secret으로 가져온다(1시간마다 새로 읽음).
+
+| 네임스페이스 | 비밀 값 | 만들어지는 Secret |
+|---|---|---|
+| `venfit-app` | `venfit-customer-a/central` | `central` |
+| `venfit-erp` | `venfit-customer-a/erp` | `erp` |
+| `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
+| `observability` | `venfit-customer-a/slack` | `slack` |
+
+- 비밀 값 안의 JSON 키를 그대로 Secret 키로 옮긴다. 키 이름은 앱 팀이 정하고, 앱은 `envFrom.secretRef`나 `secretKeyRef`로 읽는다.
+- RDS 관리자 비밀 값은 이름이 apply 때 정해지므로(`rds!db-...`) 백엔드 배포 설정에서 더한다.
+- 값이 아직 비어 있으면 `ExternalSecret`이 오류 상태로 남는다. 인프라 README 8번(비밀 값 넣기) 뒤에 정상이 된다.
+
+## 네트워크 정책
+
+`network-policies.yaml`은 **기본안**이다. 네임스페이스마다 기본으로 막고, 필요한 통신만 연다. 포트는 앱이 정해지면 좁힌다.
+
+| 네임스페이스 | 받는 곳 | 나가는 곳 |
+|---|---|---|
+| 공통 | 같은 네임스페이스 | 같은 네임스페이스, DNS |
+| `venfit-app` | 내부 ALB(VPC 안 주소) | agent·erp·crawl·observability, RDS 5432, 바깥 443(온프레미스·메타데이터 제외) |
+| `venfit-agent` | `venfit-app` | `venfit-app`(도구 API), observability, 바깥 443(Bedrock) |
+| `venfit-erp` | `venfit-app` | **온프레미스 10.40.0.0/16**, observability |
+| `venfit-crawl` | `venfit-app` | observability, 바깥 80·443(VPC 안·온프레미스·메타데이터 제외) |
+| `observability` | 업무 네임스페이스 | VPC 안 443·5432(쿠버네티스 API, Phoenix DB), 바깥 443(S3·CloudWatch·Slack) |
+
+- 대역(10.30.0.0/16, 10.40.0.0/16)은 INFRA-CUSTOMER의 `vpc_cidr`, `onprem_cidr` 기본값이다. 바뀌면 같이 고친다.
+- 새 통신이 필요하면 이 파일에 규칙을 더하는 PR을 올린다. 정책이 없으면 막힌다.
+- `cicd`, `argocd`, `kube-system`에는 정책을 두지 않는다(인프라가 설치한 도구).
 
 ## 자동 검사
 
@@ -65,4 +97,4 @@ kubectl kustomize platform/overlays/customer-a
 ## 나중에 할 것
 
 - 앱별 배포 설정(`apps/`), 관측(Fluent Bit·Loki·Grafana·Phoenix)과 점검(Falco·Trivy Operator) 차트
-- NetworkPolicy: 네임스페이스마다 기본 거부. 온프레미스 대역(10.40.0.0/16)으로는 `venfit-erp`만, 바깥으로는 공공데이터포털(국세청 조회) 등 필요한 곳만
+- 네트워크 정책 포트 좁히기(앱 포트가 정해진 뒤)
