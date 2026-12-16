@@ -1,0 +1,6 @@
+# 고객사 A(교육용 계정) 설정. 고객사가 늘면 overlays/<고객사>/ 를 하나 더 만든다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - service-accounts.yaml

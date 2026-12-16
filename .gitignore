@@ -1,0 +1,6 @@
+.env
+.env.*
+*.tfvars
+*.tfstate
+.claude/
+CLAUDE.md

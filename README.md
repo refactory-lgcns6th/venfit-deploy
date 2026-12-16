@@ -1,2 +1,59 @@
 # venfit-deploy
-벤핏 사내 설치형 배포 설정 (Argo CD가 지켜보는 GitOps 레포)
+
+**사내 설치형 벤핏의 배포 설정 레포**(비공개). Argo CD가 이 레포를 지켜보다가, 여기 적힌 대로 고객사 EKS에 앱을 올린다(GitOps).
+
+```
+앱 레포(BE·FE·AGENT 등) → Jenkins(EKS cicd) → ECR → 이 레포의 이미지 태그 변경 → Argo CD(EKS argocd) → EKS
+```
+
+- 자원(EKS, IAM 역할, ECR, 비밀 값 자리, PriorityClass, gp3)은 [INFRA-CUSTOMER](https://github.com/refactory-lgcns6th/INFRA-CUSTOMER)가 만든다. 이 레포는 그 이름을 그대로 가져다 쓴다.
+- 앱 코드와 이미지 빌드는 각 앱 레포가 맡는다.
+
+## 구조
+
+| 경로 | 내용 |
+|---|---|
+| `argocd/root.yaml` | 앱 묶음(app of apps). 처음 한 번만 사람이 적용한다 |
+| `argocd/apps/` | Argo CD Application 목록. 파일을 더하면 자동 등록된다 |
+| `platform/base/` | 네임스페이스 5개, 네임스페이스별 `SecretStore` |
+| `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석 |
+| `apps/` | 앱별 배포 설정. 규칙은 [apps/README.md](apps/README.md) |
+
+## 인프라와 맞춰야 하는 이름 (INFRA-CUSTOMER 기준)
+
+| 무엇 | 값 |
+|---|---|
+| 네임스페이스 | `venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`, `observability` (+ 인프라가 만드는 `cicd`, `argocd`) |
+| 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 없음) |
+| 비밀 값 이름 | `venfit-customer-a/central`·RDS 관리자 비밀 값(`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`) |
+| IRSA 역할 | `venfit-customer-a-<backend, mirror, agent, loki, grafana, secret-reader-<app, erp, crawl, observability>>` |
+| 우선순위 | `venfit-business`(업무 파드), `venfit-platform`(운영 도구) |
+| 디스크 | StorageClass `gp3` |
+| ECR | `venfit-customer-a/<backend, frontend, agent, mirror, erp-adapter, crawler>` |
+
+이름이 바뀌면 INFRA-CUSTOMER와 이 레포를 함께 고친다.
+
+## 처음 연결하는 순서 (인프라 apply 뒤, 사람이 실행)
+
+1. `platform/overlays/customer-a/service-accounts.yaml`의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
+2. 이 레포가 비공개이므로 Argo CD에 읽기 전용 접근을 등록한다(읽기 전용 배포 키 등). 방법은 팀에서 정한다.
+3. `kubectl apply -n argocd -f argocd/root.yaml`
+4. Argo CD 화면(`kubectl -n argocd port-forward svc/argo-cd-argocd-server 8080:80`)에서 `platform`이 Synced인지 본다.
+
+## 로컬 확인
+
+```
+kubectl kustomize platform/overlays/customer-a
+```
+
+## 하지 않는 것
+
+- 비밀 값, `.env`, `*.tfvars`, `*.tfstate`를 커밋하지 않는다. 비밀 값은 Secrets Manager에 두고 `ExternalSecret`으로 가져온다.
+- AWS 자원(IAM, S3, RDS 등)은 여기서 만들지 않는다(INFRA-CUSTOMER).
+- `main`에 바로 push하지 않는다. 이슈 → 브랜치 → PR(org 규칙).
+
+## 나중에 할 것
+
+- 앱별 배포 설정(`apps/`), 관측(Fluent Bit·Loki·Grafana·Phoenix)과 점검(Falco·Trivy Operator) 차트
+- NetworkPolicy: 네임스페이스마다 기본 거부. 온프레미스 대역(10.40.0.0/16)으로는 `venfit-erp`만, 바깥으로는 공공데이터포털(국세청 조회) 등 필요한 곳만
+- PR 검사(CI): 렌더 확인과 매니페스트 검사
