@@ -1,4 +1,4 @@
-# 앱 로그 저장소. 한 개 파드(Monolithic) + S3(INFRA-CUSTOMER의 loki 버킷, IRSA 역할 loki).
+# 앱 로그 저장소. 한 개 파드(Monolithic) + S3(venfit-infra-customer의 loki 버킷, IRSA 역할 loki).
 # 차트: grafana-community/helm-charts loki 22.1.1 (앱 3.7.11). 2026-03-16부터 OSS 차트는 이 저장소로 옮겨졌다.
 # values: https://raw.githubusercontent.com/grafana-community/helm-charts/loki-22.1.1/charts/loki/values.yaml
 apiVersion: argoproj.io/v1alpha1

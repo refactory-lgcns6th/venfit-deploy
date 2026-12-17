@@ -1,4 +1,4 @@
-# 네트워크 정책 기본안 (VPC CNI 네트워크 정책, INFRA-CUSTOMER eks.tf에서 켬).
+# 네트워크 정책 기본안 (VPC CNI 네트워크 정책, venfit-infra-customer eks.tf에서 켬).
 # 고객사 A 대역: 벤핏 VPC 10.30.0.0/16(vpc_cidr), 온프레미스 10.40.0.0/16(onprem_cidr). 대역이 바뀌면 같이 고친다.
 #
 # 원칙
