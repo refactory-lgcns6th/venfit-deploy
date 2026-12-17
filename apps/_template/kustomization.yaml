@@ -1,0 +1,20 @@
+# 업무 앱 공통 틀. 새 앱은 이 폴더를 apps/<앱>/ 으로 복사하고 "바꿀 곳" 주석을 고친다.
+# 이 폴더는 Argo CD Application이 없어 배포되지 않는다. 자동 검사(scripts/check.sh)가 렌더·규칙 검사만 한다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: venfit-app # 바꿀 곳: venfit-app | venfit-erp | venfit-agent | venfit-crawl
+labels:
+  - pairs:
+      app.kubernetes.io/name: app-template # 바꿀 곳: 앱 이름
+      app.kubernetes.io/part-of: venfit
+    includeSelectors: true
+    includeTemplates: true
+resources:
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+images:
+  # Jenkins가 태그만 바꾼다(kustomize edit set image)
+  - name: app-template
+    newName: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/backend # 바꿀 곳: ECR 저장소
+    newTag: "0.0.0"
