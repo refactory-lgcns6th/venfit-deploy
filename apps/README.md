@@ -26,7 +26,7 @@
 | # | 규칙 | 왜 |
 |---|---|---|
 | 1 | `priorityClassName: venfit-business` | 노드가 모자라면 Jenkins·관측 도구(`venfit-platform`)보다 먼저 뜬다 |
-| 2 | 파드 라벨 `venfit.io/tier: business` | Jenkins(빌드)가 이 라벨이 있는 노드를 피한다(INFRA-CUSTOMER 설정) |
+| 2 | 파드 라벨 `venfit.io/tier: business` | Jenkins(빌드)가 이 라벨이 있는 노드를 피한다(venfit-infra-customer 설정) |
 | 3 | 모든 컨테이너에 requests(cpu, memory)와 limits(memory) | 노드 6대에 나눠 담을 수 있게. 요청 합이 노드(2 vCPU, 8GiB)를 넘으면 뜨지 않는다 |
 | 4 | 2개 이상이면 `topology.kubernetes.io/zone` 기준 `topologySpreadConstraints` | 영역 하나가 멈춰도 남게 |
 | 5 | 2개 이상이면 같은 파드를 고르는 `PodDisruptionBudget` | 노드 비우기(장애 전환 시험, Spot → 온디맨드 교체) 때 한꺼번에 내려가지 않게 |

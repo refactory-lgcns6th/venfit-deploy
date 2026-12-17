@@ -6,7 +6,7 @@
 앱 레포(BE·FE·AGENT 등) → Jenkins(EKS cicd) → ECR → 이 레포의 이미지 태그 변경 → Argo CD(EKS argocd) → EKS
 ```
 
-- 자원(EKS, IAM 역할, ECR, 비밀 값 자리, PriorityClass, gp3)은 [INFRA-CUSTOMER](https://github.com/refactory-lgcns6th/INFRA-CUSTOMER)가 만든다. 이 레포는 그 이름을 그대로 가져다 쓴다.
+- 자원(EKS, IAM 역할, ECR, 비밀 값 자리, PriorityClass, gp3)은 [venfit-infra-customer](https://github.com/refactory-lgcns6th/venfit-infra-customer)가 만든다. 이 레포는 그 이름을 그대로 가져다 쓴다.
 - 앱 코드와 이미지 빌드는 각 앱 레포가 맡는다.
 
 ## 구조
@@ -19,7 +19,7 @@
 | `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`) |
 | `apps/` | 앱별 배포 설정. 공통 틀은 `apps/_template/`, 규칙은 [apps/README.md](apps/README.md) |
 
-## 인프라와 맞춰야 하는 이름 (INFRA-CUSTOMER 기준)
+## 인프라와 맞춰야 하는 이름 (venfit-infra-customer 기준)
 
 | 무엇 | 값 |
 |---|---|
@@ -31,7 +31,7 @@
 | 디스크 | StorageClass `gp3` |
 | ECR | `venfit-customer-a/<backend, frontend, agent, mirror, erp-adapter, crawler>` |
 
-이름이 바뀌면 INFRA-CUSTOMER와 이 레포를 함께 고친다.
+이름이 바뀌면 venfit-infra-customer와 이 레포를 함께 고친다.
 
 ## 처음 연결하는 순서 (인프라 apply 뒤, 사람이 실행)
 
@@ -68,7 +68,7 @@
 | `venfit-crawl` | `venfit-app` | observability, 바깥 80·443(VPC 안·온프레미스·메타데이터 제외) |
 | `observability` | 업무 네임스페이스 | VPC 안 443·5432(쿠버네티스 API, Phoenix DB), 바깥 443(S3·CloudWatch·Slack) |
 
-- 대역(10.30.0.0/16, 10.40.0.0/16)은 INFRA-CUSTOMER의 `vpc_cidr`, `onprem_cidr` 기본값이다. 바뀌면 같이 고친다.
+- 대역(10.30.0.0/16, 10.40.0.0/16)은 venfit-infra-customer의 `vpc_cidr`, `onprem_cidr` 기본값이다. 바뀌면 같이 고친다.
 - 새 통신이 필요하면 이 파일에 규칙을 더하는 PR을 올린다. 정책이 없으면 막힌다.
 - `cicd`, `argocd`, `kube-system`에는 정책을 두지 않는다(인프라가 설치한 도구).
 
@@ -107,7 +107,7 @@ kubectl kustomize platform/overlays/customer-a
 ## 하지 않는 것
 
 - **공개 레포다.** 누구나 볼 수 있다는 전제로 쓴다. 비밀 값, `.env`, `*.tfvars`, `*.tfstate`를 커밋하지 않는다. 비밀 값은 Secrets Manager에 두고 `ExternalSecret`으로 가져온다.
-- AWS 자원(IAM, S3, RDS 등)은 여기서 만들지 않는다(INFRA-CUSTOMER).
+- AWS 자원(IAM, S3, RDS 등)은 여기서 만들지 않는다(venfit-infra-customer).
 - `main`에 바로 push하지 않는다. 이슈 → 브랜치 → PR(org 규칙).
 
 ## 나중에 할 것
