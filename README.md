@@ -17,7 +17,7 @@
 | `argocd/apps/` | Argo CD Application 목록. 파일을 더하면 자동 등록된다 |
 | `platform/base/` | 네임스페이스 5개, 네임스페이스별 `SecretStore` |
 | `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`) |
-| `apps/` | 앱별 배포 설정. 규칙은 [apps/README.md](apps/README.md) |
+| `apps/` | 앱별 배포 설정. 공통 틀은 `apps/_template/`, 규칙은 [apps/README.md](apps/README.md) |
 
 ## 인프라와 맞춰야 하는 이름 (INFRA-CUSTOMER 기준)
 
@@ -96,8 +96,9 @@ PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌
 2. `platform/overlays/*`, `apps/*`(kustomization.yaml이 있는 폴더)가 렌더되는지(kustomize 5.8.3)
 3. 렌더 결과와 `argocd/`가 쿠버네티스 1.35 형식에 맞는지(kubeconform 0.8.0, Argo CD·External Secrets 형식 포함)
 4. 평문 `Secret`이 없는지(비밀 값은 `ExternalSecret`으로만)
+5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지. 규칙은 [apps/README.md](apps/README.md)
 
-로컬에서는 kustomize와 kubeconform을 설치한 뒤 `scripts/check.sh`를 돌린다. 렌더만 볼 때는:
+로컬에서는 kustomize, kubeconform, PyYAML을 설치한 뒤 `scripts/check.sh`를 돌린다. 렌더만 볼 때는:
 
 ```
 kubectl kustomize platform/overlays/customer-a

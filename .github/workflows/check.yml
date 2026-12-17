@@ -13,6 +13,7 @@ env:
   KUSTOMIZE_VERSION: "5.8.3"   # https://github.com/kubernetes-sigs/kustomize/releases/tag/kustomize%2Fv5.8.3
   KUBECONFORM_VERSION: "0.8.0" # https://github.com/yannh/kubeconform/releases/tag/v0.8.0
   KUBERNETES_VERSION: "1.35.0" # INFRA-CUSTOMER EKS 1.35
+  PYYAML_VERSION: "6.0.5"      # https://pypi.org/project/PyYAML/6.0.5/ (scripts/check_rules.py)
   # Argo CD·External Secrets 형식(CRD). 바뀌지 않게 커밋을 고정한다
   CRDS_CATALOG_REF: "c8d113b36f975e6aa942b34a80a2074d242dea08"
 
@@ -37,6 +38,9 @@ jobs:
           grep " $C\$" kubeconform_checksums.txt | sha256sum -c -
           tar -xzf "$C" -C bin kubeconform
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: 규칙 검사 도구
+        run: python3 -m pip install --user "pyyaml==${PYYAML_VERSION}"
 
       - name: 검사
         run: scripts/check.sh
