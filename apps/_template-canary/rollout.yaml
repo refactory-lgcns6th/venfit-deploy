@@ -29,9 +29,15 @@ spec:
             value: "sum%28rate%28%7Bnamespace%3D%22venfit-app%22%2C%20app%3D%22app-template%22%7D%20%7C%3D%20%22status%3D5%22%20%5B2m%5D%29%29%20%2F%20sum%28rate%28%7Bnamespace%3D%22venfit-app%22%2C%20app%3D%22app-template%22%7D%20%5B2m%5D%29%29"
           - name: max-error-ratio
             value: "0.05" # 자리값: 1월 초 팀이 정한다
+  # kustomize는 Rollout(CRD)의 selector·파드 라벨에 공통 라벨을 붙이지 않는다. 그래서 여기 직접 적는다(PDB·분산이 이 라벨로 고른다)
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app-template # 바꿀 곳(kustomization.yaml의 앱 이름과 같게)
   template:
     metadata:
       labels:
+        app.kubernetes.io/name: app-template # 바꿀 곳
+        app.kubernetes.io/part-of: venfit
         # Jenkins(cicd)가 이 라벨이 있는 노드를 피한다. 업무 파드에 꼭 단다
         venfit.io/tier: business
     spec:
