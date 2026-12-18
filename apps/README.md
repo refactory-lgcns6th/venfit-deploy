@@ -21,7 +21,7 @@
 
 지킬 것 (작업 지시 v6: 영역 3개, t3.large 노드 6대, 평일 09~18시만 노드가 켜짐)
 
-자동 검사(`scripts/check_rules.py`)가 업무 네임스페이스(`venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`)의 워크로드마다 아래 1~6을 본다. 어기면 PR을 병합할 수 없다.
+자동 검사(`scripts/check_rules.py`)가 업무 네임스페이스(`venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`)의 워크로드마다 아래 1~7을 본다(6은 렌더 결과 전체). 어기면 PR을 병합할 수 없다.
 
 | # | 규칙 | 왜 |
 |---|---|---|
@@ -31,11 +31,12 @@
 | 4 | 2개 이상이면 `topology.kubernetes.io/zone` 기준 `topologySpreadConstraints` | 영역 하나가 멈춰도 남게 |
 | 5 | 2개 이상이면 같은 파드를 고르는 `PodDisruptionBudget` | 노드 비우기(장애 전환 시험, Spot → 온디맨드 교체) 때 한꺼번에 내려가지 않게 |
 | 6 | Anthropic API 키 환경 변수 금지, `LLM_PROVIDER`는 `bedrock`만 | EKS는 Bedrock만 쓴다. 키는 노트북 `.env`에만 |
+| 7 | 이미지는 다이제스트(`@sha256:`)로만 | 같은 이름에 다른 이미지가 올라가도 모르고 배포되는 일을 막는다. 게이트를 통과해 올린 바로 그 이미지만 배포 |
 
 - 웹·백엔드·에이전트·ERP 어댑터는 2개 이상 돌린다. Redis·동기화·크롤러처럼 하나만 돌리는 것은 4·5번이 빠진다.
 - 노드는 평일 18:00에 0대가 되고 08:50에 다시 뜬다. 앱은 다시 떠도 상태를 잃지 않게 만든다(상태는 RDS·S3에).
 - 1/12~1/15는 Spot이라 노드가 예고 2분 뒤 내려갈 수 있다. 상태 확인(readinessProbe)과 종료 처리(SIGTERM)를 넣는다.
-- 이미지는 ECR `<계정>.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/<앱>:<태그>`. 태그는 Jenkins가 이 레포에서 바꾼다.
+- 이미지는 ECR `<계정>.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/<앱>@sha256:<다이제스트>`. Jenkins 푸시 파드가 ECR에 올리고 받은 다이제스트를 `kustomization.yaml`의 `images[].digest`에 쓴다(빌드 흐름은 venfit-infra-customer `docs/ci-build.md`).
 - `priorityClassName`을 꼭 쓴다. 웹·백엔드·에이전트는 `topology.kubernetes.io/zone` 기준 `topologySpreadConstraints`로 영역에 나눈다.
 - 비밀 값은 `ExternalSecret`(`secretStoreRef: {name: aws, kind: SecretStore}`)으로만 가져온다. 값을 이 레포에 넣지 않는다.
 - 디스크가 필요하면 StorageClass `gp3`.

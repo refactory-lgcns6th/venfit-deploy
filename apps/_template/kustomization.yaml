@@ -14,7 +14,8 @@ resources:
   - service.yaml
   - pdb.yaml
 images:
-  # Jenkins가 태그만 바꾼다(kustomize edit set image)
+  # 배포는 다이제스트로만 한다(태그는 쓰지 않는다). Jenkins 푸시 파드가 받은 다이제스트를 digest 줄에 쓴다.
+  # 아래 0으로 채운 값은 자리 표시다. 첫 빌드 뒤 실제 값으로 바꾼다.
   - name: app-template
     newName: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/backend # 바꿀 곳: ECR 저장소
-    newTag: "0.0.0"
+    digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
