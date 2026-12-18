@@ -20,7 +20,7 @@ import sys
 import yaml
 
 BUSINESS_NS = {"venfit-app", "venfit-erp", "venfit-agent", "venfit-crawl"}
-WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}
+WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Rollout"}
 ZONE = "topology.kubernetes.io/zone"
 FORBIDDEN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY")
 
@@ -88,7 +88,7 @@ def main():
             if "@sha256:" not in str(c.get("image", "")):
                 errors.append(f"{name}: 컨테이너 {c.get('name')} 이미지를 다이제스트(@sha256:)로 지정한다. kustomization.yaml images[].digest")
 
-        replicas = d.get("spec", {}).get("replicas", 1) if d["kind"] in ("Deployment", "StatefulSet") else 1
+        replicas = d.get("spec", {}).get("replicas", 1) if d["kind"] in ("Deployment", "StatefulSet", "Rollout") else 1
         if replicas >= 2:
             keys = [t.get("topologyKey") for t in spec.get("topologySpreadConstraints", []) or []]
             if ZONE not in keys:

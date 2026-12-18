@@ -1,0 +1,94 @@
+# 블루/그린 틀(에이전트). 공통 틀(_template/deployment.yaml)과 파드 내용은 같고, kind가 Rollout이며 strategy가 있다.
+# Argo Rollouts(argocd/apps/argo-rollouts.yaml)가 이 Rollout을 맡는다.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: app-template # 바꿀 곳
+spec:
+  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트·ERP 어댑터)
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    # 블루/그린(배포 계획서: 에이전트). 새 판(그린)을 미리보기 서비스로 띄우고, 평가 세트 Job이 통과해야 전환한다.
+    # 통과 못 하면 전환하지 않고 지금 판(블루)이 그대로 서비스한다.
+    blueGreen:
+      activeService: app-template # 바꿀 곳(service.yaml의 서비스)
+      previewService: app-template-preview # 바꿀 곳
+      autoPromotionEnabled: true # 평가를 통과하면 바로 전환
+      scaleDownDelaySeconds: 300 # 전환 뒤 5분 동안 이전 판을 남겨 바로 되돌릴 수 있게
+      prePromotionAnalysis:
+        templates:
+          - templateName: eval-set
+        args:
+          - name: preview-url
+            value: http://app-template-preview # 바꿀 곳
+          - name: eval-image
+            # 바꿀 곳: 평가 세트 실행 이미지(에이전트 레포가 만든다). 다이제스트로 적는다
+            value: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  template:
+    metadata:
+      labels:
+        # Jenkins(cicd)가 이 라벨이 있는 노드를 피한다. 업무 파드에 꼭 단다
+        venfit.io/tier: business
+    spec:
+      priorityClassName: venfit-business
+      serviceAccountName: default # 바꿀 곳: AWS 권한이 필요하면 platform/overlays/customer-a/service-accounts.yaml의 이름
+      automountServiceAccountToken: false # AWS 권한(IRSA)이 필요하면 지운다
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      # 영역마다, 노드마다 나눈다. 아침(08:50)에 노드가 한꺼번에 뜨고 Spot이 한 영역에서 모자랄 수 있어
+      # 막지는 않는다(ScheduleAnyway). 영역이 몰리면 kubectl rollout restart로 다시 나눈다
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: app-template # 바꿀 곳(위 라벨과 같게)
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: app-template # 바꿀 곳
+      containers:
+        - name: app
+          image: app-template
+          ports:
+            - name: http
+              containerPort: 8080 # 바꿀 곳
+          env:
+            - name: TZ
+              value: Asia/Seoul
+            # 에이전트만: EKS는 Bedrock만 쓴다. 모델은 terraform output bedrock_app_profile_arns의 ARN.
+            # Anthropic API 키는 이 레포·EKS에 넣지 않는다(자동 검사가 막는다)
+            # - name: LLM_PROVIDER
+            #   value: bedrock
+          # 비밀 값은 ExternalSecret이 만든 Secret에서 읽는다(README "비밀 값 가져오기")
+          # envFrom:
+          #   - secretRef: {name: central}
+          readinessProbe:
+            httpGet: {path: /health, port: http} # 바꿀 곳
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          # 노드는 t3.large(2 vCPU, 8GiB) 6대. 요청 합이 노드를 넘으면 뜨지 않는다. 실제 사용량을 보고 고친다
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

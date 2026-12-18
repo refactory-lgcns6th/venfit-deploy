@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-template # 바꿀 곳
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# 미리보기 서비스: 블루/그린에서 새 판(그린)만 가리킨다. 평가 세트 Job이 여기로 질문을 보낸다
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-template-preview # 바꿀 곳
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

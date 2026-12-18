@@ -1,0 +1,21 @@
+# 카나리 판정: Loki(앱 로그)에 오류율을 1분마다 묻는다. 기준을 두 번 넘거나 Loki가 계속 답하지 않으면 실패 → 자동 되돌리기.
+# 질의(URL 인코딩한 LogQL)와 기준은 rollout.yaml의 args로 받는다. Loki 응답: data.result[0].value[1] (문자열 숫자)
+# 출처: https://argoproj.github.io/argo-rollouts/analysis/web/, https://grafana.com/docs/loki/latest/reference/loki-http-api/
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: error-rate
+spec:
+  args:
+    - name: query
+    - name: max-error-ratio
+  metrics:
+    - name: error-ratio
+      interval: 1m
+      failureLimit: 1
+      provider:
+        web:
+          url: "http://loki-gateway.observability.svc.cluster.local/loki/api/v1/query?query={{ args.query }}"
+          timeoutSeconds: 10
+          jsonPath: "{$.data.result[0].value[1]}"
+      successCondition: asFloat(result) <= asFloat("{{ args.max-error-ratio }}")
