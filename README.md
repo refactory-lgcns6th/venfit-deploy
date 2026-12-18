@@ -14,19 +14,19 @@
 | 경로 | 내용 |
 |---|---|
 | `argocd/root.yaml` | 앱 묶음(app of apps). 처음 한 번만 사람이 적용한다 |
-| `argocd/apps/` | Argo CD Application 목록. 파일을 더하면 자동 등록된다 |
+| `argocd/apps/` | Argo CD Application 목록. 파일을 더하면 자동 등록된다. 관측·점검 도구와 Argo Rollouts(카나리·블루/그린) |
 | `platform/base/` | 네임스페이스 5개, 네임스페이스별 `SecretStore` |
 | `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`) |
-| `apps/` | 앱별 배포 설정. 공통 틀은 `apps/_template/`, 규칙은 [apps/README.md](apps/README.md) |
+| `apps/` | 앱별 배포 설정. 공통 틀은 `apps/_template/`(일반), `_template-canary/`(웹·백엔드), `_template-bluegreen/`(에이전트), 규칙은 [apps/README.md](apps/README.md) |
 
 ## 인프라와 맞춰야 하는 이름 (venfit-infra-customer 기준)
 
 | 무엇 | 값 |
 |---|---|
 | 네임스페이스 | `venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`, `observability` (+ 인프라가 만드는 `cicd`, `argocd`) |
-| 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 없음) |
-| 비밀 값 이름 | `venfit-customer-a/central`·RDS 관리자 비밀 값(`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`) |
-| IRSA 역할 | `venfit-customer-a-<backend, mirror, agent, loki, grafana, secret-reader-<app, erp, crawl, observability>>` |
+| 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 없음, `argocd`는 있음) |
+| 비밀 값 이름 | `venfit-customer-a/central`·RDS 관리자 비밀 값(`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
+| IRSA 역할 | `venfit-customer-a-<backend, mirror, agent, loki, grafana, secret-reader-<app, erp, crawl, observability, argocd>>` |
 | 우선순위 | `venfit-business`(업무 파드), `venfit-platform`(운영 도구) |
 | 디스크 | StorageClass `gp3` |
 | ECR | `venfit-customer-a/<backend, frontend, agent, mirror, erp-adapter, crawler>` |
@@ -50,6 +50,7 @@
 | `venfit-erp` | `venfit-customer-a/erp` | `erp` |
 | `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
 | `observability` | `venfit-customer-a/slack` | `slack` |
+| `argocd` | `venfit-customer-a/slack-deploy` | `argocd-notifications-secret`(Argo CD 배포 알림 봇 토큰 `slack-token`. 트리거·채널은 venfit-infra-customer `eks_addons.tf`) |
 
 - 비밀 값 안의 JSON 키를 그대로 Secret 키로 옮긴다. 키 이름은 앱 팀이 정하고, 앱은 `envFrom.secretRef`나 `secretKeyRef`로 읽는다.
 - RDS 관리자 비밀 값은 이름이 apply 때 정해지므로(`rds!db-...`) 백엔드 배포 설정에서 더한다.

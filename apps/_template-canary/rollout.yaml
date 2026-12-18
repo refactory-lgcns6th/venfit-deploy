@@ -1,0 +1,104 @@
+# 카나리 틀(웹·백엔드). 공통 틀(_template/deployment.yaml)과 파드 내용은 같고, kind가 Rollout이며 strategy가 있다.
+# Argo Rollouts(argocd/apps/argo-rollouts.yaml)가 이 Rollout을 맡는다.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: app-template # 바꿀 곳
+spec:
+  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트·ERP 어댑터)
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    # 카나리(배포 계획서: 웹·백엔드). 트래픽 라우터가 없어 비율은 파드 수로 맞춘다(2개면 50% = 새 파드 1개).
+    # 단계와 판정 수치는 1월 초 팀이 정한다. 아래는 자리값이다.
+    canary:
+      steps:
+        - setWeight: 50
+        - pause: {duration: 5m} # 자리값
+      # 새 파드가 뜬 뒤(1단계부터) 오류율을 계속 본다. 기준을 넘으면 자동으로 되돌린다
+      analysis:
+        templates:
+          - templateName: error-rate
+        startingStep: 1
+        args:
+          - name: query
+            # 바꿀 곳: 이 앱의 5xx 비율을 돌려주는 LogQL을 URL 인코딩해서 적는다(주소에 그대로 들어간다).
+            # 로그 형식(라벨, 상태 코드 표기)은 앱 팀이 정한다. 아래는 자리값으로, 풀면 다음과 같다:
+            #   sum(rate({namespace="venfit-app", app="app-template"} |= "status=5" [2m])) / sum(rate({namespace="venfit-app", app="app-template"} [2m]))
+            # 요청이 없어도 숫자 하나를 돌려줘야 한다. 빈 결과가 이어지면 판정 오류로 되돌린다
+            value: "sum%28rate%28%7Bnamespace%3D%22venfit-app%22%2C%20app%3D%22app-template%22%7D%20%7C%3D%20%22status%3D5%22%20%5B2m%5D%29%29%20%2F%20sum%28rate%28%7Bnamespace%3D%22venfit-app%22%2C%20app%3D%22app-template%22%7D%20%5B2m%5D%29%29"
+          - name: max-error-ratio
+            value: "0.05" # 자리값: 1월 초 팀이 정한다
+  # kustomize는 Rollout(CRD)의 selector·파드 라벨에 공통 라벨을 붙이지 않는다. 그래서 여기 직접 적는다(PDB·분산이 이 라벨로 고른다)
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app-template # 바꿀 곳(kustomization.yaml의 앱 이름과 같게)
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: app-template # 바꿀 곳
+        app.kubernetes.io/part-of: venfit
+        # Jenkins(cicd)가 이 라벨이 있는 노드를 피한다. 업무 파드에 꼭 단다
+        venfit.io/tier: business
+    spec:
+      priorityClassName: venfit-business
+      serviceAccountName: default # 바꿀 곳: AWS 권한이 필요하면 platform/overlays/customer-a/service-accounts.yaml의 이름
+      automountServiceAccountToken: false # AWS 권한(IRSA)이 필요하면 지운다
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      # 영역마다, 노드마다 나눈다. 아침(08:50)에 노드가 한꺼번에 뜨고 Spot이 한 영역에서 모자랄 수 있어
+      # 막지는 않는다(ScheduleAnyway). 영역이 몰리면 kubectl rollout restart로 다시 나눈다
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: app-template # 바꿀 곳(위 라벨과 같게)
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: app-template # 바꿀 곳
+      containers:
+        - name: app
+          image: app-template
+          ports:
+            - name: http
+              containerPort: 8080 # 바꿀 곳
+          env:
+            - name: TZ
+              value: Asia/Seoul
+            # 에이전트만: EKS는 Bedrock만 쓴다. 모델은 terraform output bedrock_app_profile_arns의 ARN.
+            # Anthropic API 키는 이 레포·EKS에 넣지 않는다(자동 검사가 막는다)
+            # - name: LLM_PROVIDER
+            #   value: bedrock
+          # 비밀 값은 ExternalSecret이 만든 Secret에서 읽는다(README "비밀 값 가져오기")
+          # envFrom:
+          #   - secretRef: {name: central}
+          readinessProbe:
+            httpGet: {path: /health, port: http} # 바꿀 곳
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          # 노드는 t3.large(2 vCPU, 8GiB) 6대. 요청 합이 노드를 넘으면 뜨지 않는다. 실제 사용량을 보고 고친다
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

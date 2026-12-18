@@ -1,0 +1,10 @@
+# 노드 비우기(장애 전환 시험, Spot -> 온디맨드 교체, 노드 업그레이드) 때 한 번에 하나씩만 내려가게 한다
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: app-template # 바꿀 곳
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app-template # 바꿀 곳
