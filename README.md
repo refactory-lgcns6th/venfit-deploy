@@ -3,7 +3,7 @@
 **사내 설치형 벤핏의 배포 설정 레포**(공개). Argo CD가 이 레포를 지켜보다가, 여기 적힌 대로 고객사 EKS에 앱을 올린다(GitOps).
 
 ```
-앱 레포(BE·FE·AGENT 등) → Jenkins(EKS cicd) → ECR → 이 레포의 이미지 태그 변경 → Argo CD(EKS argocd) → EKS
+앱 레포(BE·FE·AGENT 등) → Jenkins(EKS cicd) → ECR → 이 레포의 이미지 다이제스트 변경 → Argo CD(EKS argocd) → EKS
 ```
 
 - 자원(EKS, IAM 역할, ECR, 비밀 값 자리, PriorityClass, gp3)은 [venfit-infra-customer](https://github.com/refactory-lgcns6th/venfit-infra-customer)가 만든다. 이 레포는 그 이름을 그대로 가져다 쓴다.
@@ -96,7 +96,7 @@ PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌
 2. `platform/overlays/*`, `apps/*`(kustomization.yaml이 있는 폴더)가 렌더되는지(kustomize 5.8.3)
 3. 렌더 결과와 `argocd/`가 쿠버네티스 1.35 형식에 맞는지(kubeconform 0.8.0, Argo CD·External Secrets 형식 포함)
 4. 평문 `Secret`이 없는지(비밀 값은 `ExternalSecret`으로만)
-5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지. 규칙은 [apps/README.md](apps/README.md)
+5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지. 규칙은 [apps/README.md](apps/README.md)
 
 로컬에서는 kustomize, kubeconform, PyYAML을 설치한 뒤 `scripts/check.sh`를 돌린다. 렌더만 볼 때는:
 

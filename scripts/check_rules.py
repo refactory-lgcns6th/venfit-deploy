@@ -7,6 +7,7 @@
   3. 모든 컨테이너에 requests(cpu, memory)와 limits(memory)
   4. 2개 이상 돌리면 topology.kubernetes.io/zone 기준 topologySpreadConstraints
   5. 2개 이상 돌리면 같은 파드를 고르는 PodDisruptionBudget
+  7. 모든 컨테이너 이미지를 다이제스트(@sha256:)로 지정(태그 배포 금지)
 렌더 결과 전체와 argocd/ 에서
   6. Anthropic API 키 환경 변수 없음, LLM_PROVIDER 는 bedrock 만(EKS는 Bedrock만)
 
@@ -84,6 +85,8 @@ def main():
             req, lim = r.get("requests", {}) or {}, r.get("limits", {}) or {}
             if not ("cpu" in req and "memory" in req and "memory" in lim):
                 errors.append(f"{name}: 컨테이너 {c.get('name')}에 requests(cpu, memory)와 limits(memory)를 단다")
+            if "@sha256:" not in str(c.get("image", "")):
+                errors.append(f"{name}: 컨테이너 {c.get('name')} 이미지를 다이제스트(@sha256:)로 지정한다. kustomization.yaml images[].digest")
 
         replicas = d.get("spec", {}).get("replicas", 1) if d["kind"] in ("Deployment", "StatefulSet") else 1
         if replicas >= 2:

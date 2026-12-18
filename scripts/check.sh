@@ -4,7 +4,7 @@
 #   2) platform/overlays/* 와 apps/* (kustomization.yaml이 있는 폴더)를 렌더
 #   3) 렌더 결과와 argocd/ 를 쿠버네티스 형식(kubeconform)으로 검사
 #   4) 평문 Secret이 없는지 (비밀 값은 ExternalSecret으로만)
-#   5) 업무 파드 규칙(scripts/check_rules.py, PyYAML 필요): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지
+#   5) 업무 파드 규칙(scripts/check_rules.py, PyYAML 필요): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
