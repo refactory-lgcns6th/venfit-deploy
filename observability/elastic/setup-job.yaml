@@ -1,0 +1,63 @@
+# Argo CD 동기화 뒤 한 번 도는 설정 작업(멱등). Elasticsearch 이미지 안의 curl을 쓴다.
+#   1. 로그 데이터 스트림 틀 logs-venfit-*: 30일 뒤 지움(데이터 스트림 수명 주기), 복제본 1개
+#   2. 스냅샷 저장소 s3(버킷 es-snapshots, IRSA) + 매일 스냅샷 정책(SLM, UTC 03:30 = KST 12:30 노드가 켜져 있을 때, 30일 보관)
+# 2가 실패해도(IRSA·버킷 문제) 로그 수집은 1만 있으면 된다. 실패 내용은 작업 로그에 남긴다.
+# 출처: ES 문서 "Data stream lifecycle", "S3 repository", "Create or update a snapshot lifecycle policy"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: elastic-setup
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6 # ES가 아직 green이 아니면 다시 한다
+  template:
+    spec:
+      restartPolicy: OnFailure
+      priorityClassName: venfit-platform
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: setup
+          image: docker.elastic.co/elasticsearch/elasticsearch:9.6.1
+          env:
+            - name: ES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: venfit-logs-es-elastic-user, key: elastic}
+            - name: SNAPSHOT_BUCKET
+              value: venfit-customer-a-es-snapshots-ACCOUNT_ID # 바꿀 곳: 계정 ID(README "처음 한 번")
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              es() { curl -sS --fail-with-body --cacert /es-ca/ca.crt -u "elastic:${ES_PASSWORD}" -H 'Content-Type: application/json' "https://venfit-logs-es-http:9200$@"; echo; }
+              es /_cluster/health?wait_for_status=yellow\&timeout=60s
+              es /_index_template/logs-venfit -X PUT -d '{
+                "index_patterns": ["logs-venfit-*"], "data_stream": {}, "priority": 500,
+                "template": {"settings": {"number_of_replicas": 1}, "lifecycle": {"data_retention": "30d"}}}'
+              if es /_snapshot/s3 -X PUT -d "{\"type\": \"s3\", \"settings\": {\"bucket\": \"${SNAPSHOT_BUCKET}\", \"base_path\": \"venfit-logs\"}}" \
+                 && es /_slm/policy/daily -X PUT -d '{
+                      "schedule": "0 30 3 * * ?", "name": "<daily-{now/d}>", "repository": "s3",
+                      "config": {"indices": ["*"], "include_global_state": true},
+                      "retention": {"expire_after": "30d", "min_count": 1, "max_count": 40}}'; then
+                echo "SNAPSHOT_OK"
+              else
+                echo "SNAPSHOT_FAIL: IRSA(서비스 계정 elasticsearch), 버킷 이름, link-irsa-token 초기화 컨테이너를 본다"
+              fi
+          volumeMounts:
+            - {name: es-ca, mountPath: /es-ca, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: es-ca
+          secret: {secretName: venfit-logs-es-http-certs-public}

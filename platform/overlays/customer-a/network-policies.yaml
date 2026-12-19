@@ -187,7 +187,7 @@ spec:
     - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.30.0.0/16, 10.40.0.0/16, 169.254.169.254/32]}}]
       ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
 ---
-# 관측: 업무 네임스페이스에서 받는다. 쿠버네티스 API·RDS(Phoenix)·S3(Loki)·CloudWatch·Slack으로 나간다.
+# 관측: 업무 네임스페이스에서 받는다(로그·추적, 업체 검색은 Elasticsearch 9200). 쿠버네티스 API·Aurora(Phoenix)·S3(ES 스냅샷)·CloudWatch·Slack·ES 플러그인 받기로 나간다.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: observability-traffic, namespace: observability}
@@ -206,16 +206,18 @@ spec:
     - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
       ports: [{protocol: TCP, port: 443}]
 ---
-# 카나리 판정: Argo Rollouts 컨트롤러(argocd)가 Loki 게이트웨이에 오류율을 묻는다(apps/_template-canary/analysis-template.yaml)
+# Elasticsearch에 들어오는 길: ECK 오퍼레이터(elastic-system)가 상태를 보고 설정을 바꾼다,
+# Argo Rollouts 컨트롤러(argocd)가 카나리 오류율을 묻는다(apps/_template-canary/analysis-template.yaml)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: allow-rollouts-to-loki, namespace: observability}
+metadata: {name: allow-to-elasticsearch, namespace: observability}
 spec:
   podSelector:
-    matchLabels: {app.kubernetes.io/name: loki, app.kubernetes.io/component: gateway}
+    matchLabels: {elasticsearch.k8s.elastic.co/cluster-name: venfit-logs}
   policyTypes: [Ingress]
   ingress:
     - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: elastic-system}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
           podSelector: {matchLabels: {app.kubernetes.io/name: argo-rollouts}}
-      ports: [{protocol: TCP, port: 8080}]
+      ports: [{protocol: TCP, port: 9200}]

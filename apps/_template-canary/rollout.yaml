@@ -22,11 +22,14 @@ spec:
         startingStep: 1
         args:
           - name: query
-            # 바꿀 곳: 이 앱의 5xx 비율을 돌려주는 LogQL을 URL 인코딩해서 적는다(주소에 그대로 들어간다).
-            # 로그 형식(라벨, 상태 코드 표기)은 앱 팀이 정한다. 아래는 자리값으로, 풀면 다음과 같다:
-            #   sum(rate({namespace="venfit-app", app="app-template"} |= "status=5" [2m])) / sum(rate({namespace="venfit-app", app="app-template"} [2m]))
-            # 요청이 없어도 숫자 하나를 돌려줘야 한다. 빈 결과가 이어지면 판정 오류로 되돌린다
-            value: "sum%28rate%28%7Bnamespace%3D%22venfit-app%22%2C%20app%3D%22app-template%22%7D%20%7C%3D%20%22status%3D5%22%20%5B2m%5D%29%29%20%2F%20sum%28rate%28%7Bnamespace%3D%22venfit-app%22%2C%20app%3D%22app-template%22%7D%20%5B2m%5D%29%29"
+            # 바꿀 곳: 최근 2분 이 앱 로그의 5xx 비율을 숫자 하나로 돌려주는 ES SQL. 자리값이다.
+            # 필드 이름(상태 코드 status 등)은 앱 로그 형식에 따라 앱 팀이 정한다(Fluent Bit은 라벨의 점을 _로 바꾼다).
+            # 이름은 큰따옴표 대신 백틱으로 감싼다(JSON 본문에 그대로 들어가도 깨지지 않게). 요청이 없으면 0으로 나누지 않게 NULLIF를 쓴다. 결과가 null이면 판정 오류로 센다
+            value: >-
+              SELECT CAST(SUM(CASE WHEN status >= 500 THEN 1 ELSE 0 END) AS DOUBLE) / NULLIF(COUNT(*), 0)
+              FROM `logs-venfit-k8s`
+              WHERE kubernetes.namespace_name = 'venfit-app' AND kubernetes.container_name = 'app-template'
+              AND `@timestamp` > NOW() - INTERVAL 2 MINUTES
           - name: max-error-ratio
             value: "0.05" # 자리값: 1월 초 팀이 정한다
   # kustomize는 Rollout(CRD)의 selector·파드 라벨에 공통 라벨을 붙이지 않는다. 그래서 여기 직접 적는다(PDB·분산이 이 라벨로 고른다)

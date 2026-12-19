@@ -1,0 +1,63 @@
+# Elasticsearch 3노드, 영역(a·b·c)마다 1개. 노드마다 master·data 역할, 인덱스 복제본 1개(ES 기본값).
+# 영역 하나가 멈춰도 남은 두 노드에 모든 데이터가 있고(영역 인식 할당) 마스터 선출도 된다.
+# 버전 9.6.1(https://artifacts-api.elastic.co/v1/versions, 2026-12-19), ECK 3.6.0.
+# 출처: ECK 문서 "Advanced Elasticsearch node scheduling"(영역 인식), "Init containers for plugin downloads",
+#       ES 문서 "S3 repository"(IRSA 토큰 파일 위치)
+apiVersion: elasticsearch.k8s.elastic.co/v1
+kind: Elasticsearch
+metadata:
+  name: venfit-logs
+  annotations:
+    # 노드의 영역 라벨을 파드 주석으로 내려 받는다(아래 ZONE 환경 변수)
+    eck.k8s.elastic.co/downward-node-labels: "topology.kubernetes.io/zone"
+spec:
+  version: 9.6.1
+  nodeSets:
+    - name: default
+      count: 3
+      config:
+        node.store.allow_mmap: false # 노드의 vm.max_map_count를 바꾸지 않는다
+        node.attr.zone: ${ZONE}
+        cluster.routing.allocation.awareness.attributes: k8s_node_name,zone
+      podTemplate:
+        spec:
+          priorityClassName: venfit-platform
+          serviceAccountName: elasticsearch # IRSA venfit-customer-a-es-snapshot(S3 es-snapshots 버킷)
+          initContainers:
+            # 한국어 분석기(업체 검색 2단계). NAT로 artifacts.elastic.co에서 받는다
+            - name: install-plugins
+              command: ["sh", "-c", "bin/elasticsearch-plugin install --batch analysis-nori"]
+            # IRSA 토큰을 ES가 읽는 자리에 링크한다(repository-s3는 이 경로만 본다)
+            - name: link-irsa-token
+              command:
+                - sh
+                - -c
+                - mkdir -p config/repository-s3 && ln -sf "$AWS_WEB_IDENTITY_TOKEN_FILE" config/repository-s3/aws-web-identity-token-file
+          containers:
+            - name: elasticsearch
+              env:
+                - name: ZONE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.annotations['topology.kubernetes.io/zone']
+                - name: ES_JAVA_OPTS
+                  value: "-Xms1g -Xmx1g" # 힙은 메모리의 절반
+              resources:
+                requests: {cpu: 250m, memory: 2Gi}
+                limits: {memory: 2Gi}
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: topology.kubernetes.io/zone
+              whenUnsatisfiable: DoNotSchedule
+              labelSelector:
+                matchLabels:
+                  elasticsearch.k8s.elastic.co/cluster-name: venfit-logs
+      volumeClaimTemplates:
+        - metadata:
+            name: elasticsearch-data
+          spec:
+            accessModes: [ReadWriteOnce]
+            storageClassName: gp3
+            resources:
+              requests:
+                storage: 20Gi

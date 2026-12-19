@@ -1,0 +1,21 @@
+# Elasticsearch 3노드 + Kibana(ECK). 운영 로그(Fluent Bit)와 업체 검색(2단계)을 맡는다. 원본은 Aurora, ES는 다시 만들 수 있는 사본.
+# ECK 오퍼레이터(3.6.0)는 venfit-infra-customer eks_addons.tf가 elastic-system에 설치한다(CRD 포함).
+# 설정: observability/elastic/
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: elastic
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/refactory-lgcns6th/venfit-deploy.git
+    targetRevision: main
+    path: observability/elastic
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: false # 데이터 볼륨을 가진 Elasticsearch가 실수로 지워지지 않게 자동 삭제는 끈다
+      selfHeal: true
