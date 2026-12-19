@@ -1,6 +1,7 @@
 # Elasticsearch 3노드, 영역(a·b·c)마다 1개. 노드마다 master·data 역할, 인덱스 복제본 1개(ES 기본값).
 # 영역 하나가 멈춰도 남은 두 노드에 모든 데이터가 있고(영역 인식 할당) 마스터 선출도 된다.
-# 버전 9.6.1(https://artifacts-api.elastic.co/v1/versions, 2026-12-19), ECK 3.6.0.
+# 버전 9.6.0: docker.elastic.co에 이미지가 있는 최신(2026-12-19 확인), ECK 3.6.0.
+# artifacts-api 목록의 9.6.1은 이미지가 없어 사전 점검에서 ImagePullBackOff가 났다.
 # 출처: ECK 문서 "Advanced Elasticsearch node scheduling"(영역 인식), "Init containers for plugin downloads",
 #       ES 문서 "S3 repository"(IRSA 토큰 파일 위치)
 apiVersion: elasticsearch.k8s.elastic.co/v1
@@ -11,7 +12,7 @@ metadata:
     # 노드의 영역 라벨을 파드 주석으로 내려 받는다(아래 ZONE 환경 변수)
     eck.k8s.elastic.co/downward-node-labels: "topology.kubernetes.io/zone"
 spec:
-  version: 9.6.1
+  version: 9.6.0
   nodeSets:
     - name: default
       count: 3
