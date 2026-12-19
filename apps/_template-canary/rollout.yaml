@@ -32,11 +32,6 @@ spec:
               AND `@timestamp` > NOW() - INTERVAL 2 MINUTES
           - name: max-error-ratio
             value: "0.05" # 자리값: 1월 초 팀이 정한다
-          - name: es-auth
-            valueFrom:
-              secretKeyRef: # 바꿀 곳: 이 앱 네임스페이스에 둘 읽기 전용 ES 사용자 Secret(키 basic = base64("사용자:비밀번호"))
-                name: es-canary-reader
-                key: basic
   # kustomize는 Rollout(CRD)의 selector·파드 라벨에 공통 라벨을 붙이지 않는다. 그래서 여기 직접 적는다(PDB·분산이 이 라벨로 고른다)
   selector:
     matchLabels:
