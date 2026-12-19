@@ -1,0 +1,11 @@
+# 주소: valkey.venfit-agent.svc.cluster.local:6379 (에이전트는 valkey:6379). 비밀번호는 Secret valkey의 password.
+# 이전에 배포한 Redis 설정이 없어 별칭 서비스(redis)는 두지 않는다. 앱 설정에서 주소만 이 이름으로 둔다.
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+spec:
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey

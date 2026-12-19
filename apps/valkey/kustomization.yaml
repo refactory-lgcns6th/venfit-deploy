@@ -1,0 +1,14 @@
+# Valkey(Redis 대체, 작업 지시 v8): 에이전트 대화 작업 메모리·캐시. 파드 1개, 영구 저장 없음.
+# 배포: argocd/apps/valkey.yaml. 비밀번호는 ExternalSecret valkey(platform/overlays/customer-a/external-secrets.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: venfit-agent
+labels:
+  - pairs:
+      app.kubernetes.io/name: valkey
+      app.kubernetes.io/part-of: venfit
+    includeSelectors: true
+    includeTemplates: true
+resources:
+  - deployment.yaml
+  - service.yaml

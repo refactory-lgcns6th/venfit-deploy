@@ -139,7 +139,7 @@ spec:
     - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
       ports: [{protocol: TCP, port: 443}]
 ---
-# 에이전트·Redis: 백엔드에서만 받는다. 백엔드 도구 API, 관측, Bedrock(443)으로 나간다. ERP·메일·DB·웹은 직접 부르지 않는다.
+# 에이전트·Valkey(6379): 백엔드에서만 받는다(같은 네임스페이스끼리는 위 기본 정책으로 열림). 백엔드 도구 API, 관측, Bedrock(443)으로 나간다. ERP·메일·DB·웹은 직접 부르지 않는다.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: agent-traffic, namespace: venfit-agent}
