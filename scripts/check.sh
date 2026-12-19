@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 배포 설정 검사. 로컬에서도 돌릴 수 있다(kustomize, kubeconform 필요).
 #   1) 비밀 값 파일(.env, *.tfvars, *.tfstate)이 없는지
-#   2) platform/overlays/* 와 apps/* (kustomization.yaml이 있는 폴더)를 렌더
+#   2) platform/overlays/*, apps/*, observability/* (kustomization.yaml이 있는 폴더)를 렌더
 #   3) 렌더 결과와 argocd/ 를 쿠버네티스 형식(kubeconform)으로 검사
 #   4) 평문 Secret이 없는지 (비밀 값은 ExternalSecret으로만)
 #   5) 업무 파드 규칙(scripts/check_rules.py, PyYAML 필요): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지
@@ -19,7 +19,7 @@ bad=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.tfvars$|\.tfstate' || true)
 if [ -n "$bad" ]; then echo "커밋하면 안 되는 파일: $bad"; fail=1; else echo "없음"; fi
 
 echo "== 2. 렌더"
-dirs=$(find platform/overlays apps -name kustomization.yaml -exec dirname {} \; 2>/dev/null | sort)
+dirs=$(find platform/overlays apps observability -name kustomization.yaml -exec dirname {} \; 2>/dev/null | sort)
 for d in $dirs; do
   name=$(echo "$d" | tr '/' '_')
   if kustomize build "$d" > "$OUT/$name.yaml"; then

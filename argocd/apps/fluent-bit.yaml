@@ -1,8 +1,9 @@
-# 로그 수집. 노드마다 하나(DaemonSet), 컨테이너 로그를 Loki로 보낸다. AWS 권한 없음.
+# 로그 수집. 노드마다 하나(DaemonSet), 컨테이너 로그를 Elasticsearch 데이터 스트림 logs-venfit-k8s로 보낸다(30일, observability/elastic). AWS 권한 없음.
 # 차트: fluent/helm-charts fluent-bit 0.59.0 (앱 5.2.1).
 #   이 차트는 Fluent Bit 5.3.0이 나오면 deprecated 예정(후속: fluent-bit-collector). 그때 옮긴다.
 # values: https://raw.githubusercontent.com/fluent/helm-charts/fluent-bit-0.59.0/charts/fluent-bit/values.yaml
-# Loki 출력: https://docs.fluentbit.io/manual/data-pipeline/outputs/loki
+# Elasticsearch 출력: https://docs.fluentbit.io/manual/data-pipeline/outputs/elasticsearch
+# 확인 필요: 지금은 ECK 기본 관리자(elastic)로 쓴다. 쓰기 전용 사용자는 1/12 뒤 따로 만든다.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -19,6 +20,15 @@ spec:
         priorityClassName: venfit-platform
         testFramework:
           enabled: false # 시험용 파드를 만들지 않는다
+        env:
+          - name: ES_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: venfit-logs-es-elastic-user, key: elastic} # ECK가 만든다
+        extraVolumes:
+          - name: es-ca
+            secret: {secretName: venfit-logs-es-http-certs-public} # ECK가 만든 ES 인증서의 CA
+        extraVolumeMounts:
+          - {name: es-ca, mountPath: /es-ca, readOnly: true}
         config:
           inputs: |
             [INPUT]
@@ -38,13 +48,20 @@ spec:
                 K8S-Logging.Exclude On
           outputs: |
             [OUTPUT]
-                Name loki
+                Name es
                 Match kube.*
-                Host loki-gateway.observability.svc.cluster.local
-                Port 80
-                Labels job=fluent-bit, namespace=$kubernetes['namespace_name'], container=$kubernetes['container_name']
-                Structured_Metadata pod=$kubernetes['pod_name']
-                Line_Format json
+                Host venfit-logs-es-http.observability.svc.cluster.local
+                Port 9200
+                HTTP_User elastic
+                HTTP_Passwd ${ES_PASSWORD}
+                tls On
+                tls.verify On
+                tls.ca_file /es-ca/ca.crt
+                Index logs-venfit-k8s
+                Write_Operation create
+                Suppress_Type_Name On
+                Replace_Dots On
+                Retry_Limit 5
   destination:
     server: https://kubernetes.default.svc
     namespace: observability

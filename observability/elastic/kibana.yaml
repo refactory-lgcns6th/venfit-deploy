@@ -1,0 +1,19 @@
+# Kibana 1개. 로그 보기와 검색 인덱스 확인용. 화면 열기: kubectl -n observability port-forward svc/venfit-kb-kb-http 5601
+# (내부 ALB /kibana 경로는 앱 Ingress가 정해지면 붙인다)
+apiVersion: kibana.k8s.elastic.co/v1
+kind: Kibana
+metadata:
+  name: venfit-kb
+spec:
+  version: 9.6.1
+  count: 1
+  elasticsearchRef:
+    name: venfit-logs
+  podTemplate:
+    spec:
+      priorityClassName: venfit-platform
+      containers:
+        - name: kibana
+          resources:
+            requests: {cpu: 100m, memory: 1Gi}
+            limits: {memory: 1Gi}

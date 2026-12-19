@@ -12,14 +12,14 @@
 | `agent/` | `venfit-agent` | `agent` | `venfit-business` |
 | `redis/` | `venfit-agent` | (AWS 권한 없음) | `venfit-business` |
 | `crawler/` | `venfit-crawl` | (AWS 권한 없음) | `venfit-business` |
-| `observability/` | `observability` | `loki`, `grafana` | `venfit-platform` |
+| `observability/` | `observability` | `elasticsearch`, `grafana` | `venfit-platform` |
 
 배포 방식별 틀 (배포 계획서 12/18판)
 
 | 틀 | 쓰는 앱 | 방식 |
 |---|---|---|
 | [`_template/`](_template/) | ERP 어댑터, 동기화·이벤트 처리·스케줄러, 크롤러, Redis | Deployment(한 번에 바꿈). 되돌리기는 이 레포를 직전 커밋으로 |
-| [`_template-canary/`](_template-canary/) | 웹·백엔드 | Argo Rollouts 카나리: 새 파드 일부 → 대기 → 전체. 그동안 Loki로 오류율을 보고 기준을 넘으면 자동으로 되돌림 |
+| [`_template-canary/`](_template-canary/) | 웹·백엔드 | Argo Rollouts 카나리: 새 파드 일부 → 대기 → 전체. 그동안 Elasticsearch(SQL)로 오류율을 보고 기준을 넘으면 자동으로 되돌림 |
 | [`_template-bluegreen/`](_template-bluegreen/) | 에이전트 | Argo Rollouts 블루/그린: 새 판을 미리보기 서비스로 띄우고 평가 세트 Job이 통과해야 전환 |
 
 - 카나리 단계·비율, 오류율 질의와 기준, 평가 세트 이미지와 기준은 **자리값**이다. 1월 초 팀이 정해 각 앱 폴더에서 바꾼다.

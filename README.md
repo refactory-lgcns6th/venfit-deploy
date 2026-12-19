@@ -25,8 +25,8 @@
 |---|---|
 | 네임스페이스 | `venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`, `observability` (+ 인프라가 만드는 `cicd`, `argocd`) |
 | 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 없음, `argocd`는 있음) |
-| 비밀 값 이름 | `venfit-customer-a/central`·RDS 관리자 비밀 값(`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
-| IRSA 역할 | `venfit-customer-a-<backend, mirror, agent, loki, grafana, secret-reader-<app, erp, crawl, observability, argocd>>` |
+| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)(`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
+| IRSA 역할 | `venfit-customer-a-<backend, mirror, agent, es-snapshot, grafana, secret-reader-<app, erp, crawl, observability, argocd>>` |
 | 우선순위 | `venfit-business`(업무 파드), `venfit-platform`(운영 도구) |
 | 디스크 | StorageClass `gp3` |
 | ECR | `venfit-customer-a/<backend, frontend, agent, mirror, erp-adapter, crawler>` |
@@ -35,7 +35,7 @@
 
 ## 처음 연결하는 순서 (인프라 apply 뒤, 사람이 실행)
 
-1. `platform/overlays/customer-a/service-accounts.yaml`과 `argocd/apps/loki.yaml`의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
+1. `platform/overlays/customer-a/service-accounts.yaml`과 `observability/elastic/setup-job.yaml`(스냅샷 버킷 이름)의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
 2. 이 레포는 공개라 Argo CD에 따로 접근을 등록하지 않아도 읽을 수 있다.
 3. `kubectl apply -n argocd -f argocd/root.yaml`
 4. Argo CD 화면(`kubectl -n argocd port-forward svc/argo-cd-argocd-server 8080:80`)에서 `platform`이 Synced인지 본다.
@@ -77,15 +77,17 @@
 
 | 앱 | 차트 (저장소) | 하는 일 |
 |---|---|---|
-| `loki` | loki 22.1.1 (grafana-community) | 앱 로그 저장. 파드 1개 + S3 `loki` 버킷(IRSA `loki`), 30일 보관 |
-| `grafana` | grafana 15.1.0 (grafana-community) | 화면. Loki, CloudWatch(IRSA `grafana`). 관리자는 `grafana-admin` 비밀 값 |
-| `fluent-bit` | fluent-bit 0.59.0 (fluent) | 노드마다 컨테이너 로그를 Loki로 보낸다 |
-| `falco` | falco 9.2.2 (falcosecurity) | 실행 중 위협 탐지(modern eBPF). 결과는 로그로 Loki에 |
+| `elastic` | 이 레포 `observability/elastic/` (ECK 3.6.0이 관리, 오퍼레이터는 인프라) | Elasticsearch 9.6.1 3노드(영역마다 1, 2Gi, gp3 20Gi, nori) + Kibana. 운영 로그 데이터 스트림 `logs-venfit-*` 30일, 매일 스냅샷 S3 `es-snapshots`(IRSA `es-snapshot`, 30일). 업체 검색 인덱스(2단계)도 여기 |
+| `grafana` | grafana 15.1.0 (grafana-community) | 화면. Elasticsearch(로그), CloudWatch(IRSA `grafana`). 관리자는 `grafana-admin` 비밀 값 |
+| `fluent-bit` | fluent-bit 0.59.0 (fluent) | 노드마다 컨테이너 로그를 Elasticsearch(`logs-venfit-k8s`)로 보낸다 |
+| `falco` | falco 9.2.2 (falcosecurity) | 실행 중 위협 탐지(modern eBPF). 결과는 로그로 Elasticsearch에 |
 | `trivy-operator` | trivy-operator 0.39.0 (aquasecurity) | 이미지 취약점·설정·권한 점검. 결과는 쿠버네티스 자원 |
 
 - 모두 우선순위 `venfit-platform`. 노드가 작아(t3.large) 캐시·테스트 파드는 끄고, 점검 작업은 한 번에 하나만 돈다.
 - Grafana 화면: `kubectl -n observability port-forward svc/grafana 3000:80`
-- `loki.yaml`의 버킷 이름에도 `ACCOUNT_ID`가 있다. 서비스 계정과 같은 PR에서 바꾼다.
+- `observability/elastic/setup-job.yaml`의 버킷 이름에도 `ACCOUNT_ID`가 있다. 서비스 계정과 같은 PR에서 바꾼다.
+- Kibana 화면: `kubectl -n observability port-forward svc/venfit-kb-kb-http 5601` (사용자 `elastic`, 비밀번호는 Secret `venfit-logs-es-elastic-user`)
+- 확인 필요: Fluent Bit·Grafana는 지금 ECK 기본 관리자(`elastic`)로 붙는다. 쓰기·읽기 전용 사용자는 1/12 뒤 만든다. 카나리 판정용 읽기 사용자(Secret `es-canary-reader`)도 그때.
 - Phoenix(LLM 추적)는 에이전트 팀이 정한 뒤 더한다.
 
 ## 자동 검사

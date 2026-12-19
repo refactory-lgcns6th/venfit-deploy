@@ -1,6 +1,7 @@
-# 카나리 판정: Loki(앱 로그)에 오류율을 1분마다 묻는다. 기준을 두 번 넘거나 Loki가 계속 답하지 않으면 실패 → 자동 되돌리기.
-# 질의(URL 인코딩한 LogQL)와 기준은 rollout.yaml의 args로 받는다. Loki 응답: data.result[0].value[1] (문자열 숫자)
-# 출처: https://argoproj.github.io/argo-rollouts/analysis/web/, https://grafana.com/docs/loki/latest/reference/loki-http-api/
+# 카나리 판정: Elasticsearch(앱 로그, logs-venfit-*)에 SQL로 오류율을 1분마다 묻는다.
+# 기준을 두 번 넘거나 ES가 계속 답하지 않으면 실패 → 자동 되돌리기.
+# 질의(SQL)·기준·인증(Basic 값이 든 Secret)은 rollout.yaml의 args로 받는다. ES SQL 응답: rows[0][0] (숫자 하나)
+# 출처: https://argoproj.github.io/argo-rollouts/analysis/web/, https://www.elastic.co/docs/reference/query-languages/sql/sql-rest
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -9,13 +10,23 @@ spec:
   args:
     - name: query
     - name: max-error-ratio
+    - name: es-auth # base64("사용자:비밀번호"). 읽기 전용 ES 사용자(확인 필요: 1/12 뒤 만든다)
   metrics:
     - name: error-ratio
       interval: 1m
       failureLimit: 1
       provider:
         web:
-          url: "http://loki-gateway.observability.svc.cluster.local/loki/api/v1/query?query={{ args.query }}"
+          method: POST
+          url: "https://venfit-logs-es-http.observability.svc.cluster.local:9200/_sql?format=json"
+          insecure: true # 클러스터 안 ECK 자체 서명 인증서
+          headers:
+            - key: Authorization
+              value: "Basic {{ args.es-auth }}"
+            - key: Content-Type
+              value: application/json
+          jsonBody:
+            query: "{{ args.query }}"
           timeoutSeconds: 10
-          jsonPath: "{$.data.result[0].value[1]}"
+          jsonPath: "{$.rows[0][0]}"
       successCondition: asFloat(result) <= asFloat("{{ args.max-error-ratio }}")
