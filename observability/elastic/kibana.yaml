@@ -5,7 +5,7 @@ kind: Kibana
 metadata:
   name: venfit-kb
 spec:
-  version: 9.6.1
+  version: 9.6.0
   count: 1
   elasticsearchRef:
     name: venfit-logs
