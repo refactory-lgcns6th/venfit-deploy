@@ -8,6 +8,7 @@
 | `frontend/` | `venfit-app` | (AWS 권한 없음) | `venfit-business` |
 | `event-handler/`, `scheduler/` | `venfit-app` | `event-handler`, `scheduler` | `venfit-business` |
 | `mirror/` | `venfit-app` | `mirror` | `venfit-business` |
+| `graph-sync/` | `venfit-app` | `graph-sync`(Neptune 쓰기·일괄 적재), 주소는 ExternalSecret `neptune-endpoints` | `venfit-business` |
 | `erp-adapter/` | `venfit-erp` | (AWS 권한 없음) | `venfit-business` |
 | `agent/` | `venfit-agent` | `agent` | `venfit-business` |
 | [`valkey/`](valkey/) | `venfit-agent` | (AWS 권한 없음, 비밀번호는 ExternalSecret `valkey`) | `venfit-business` |

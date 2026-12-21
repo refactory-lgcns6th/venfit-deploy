@@ -25,8 +25,8 @@
 |---|---|
 | 네임스페이스 | `venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`, `observability` (+ 인프라가 만드는 `cicd`, `argocd`) |
 | 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 Valkey 비밀번호만, `argocd`는 있음) |
-| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
-| IRSA 역할 | `venfit-customer-a-<backend, mirror, agent, es-snapshot, grafana, secret-reader-<app, erp, agent, crawl, observability, argocd>>` |
+| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neptune-endpoints`(Neptune 주소)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
+| IRSA 역할 | `venfit-customer-a-<backend, mirror, neptune-read, neptune-write, agent, es-snapshot, grafana, secret-reader-<app, erp, agent, crawl, observability, argocd>>` |
 | 우선순위 | `venfit-business`(업무 파드), `venfit-platform`(운영 도구) |
 | 디스크 | StorageClass `gp3` |
 | ECR | `venfit-customer-a/<backend, frontend, agent, mirror, erp-adapter, crawler>` |
@@ -47,6 +47,7 @@
 | 네임스페이스 | 비밀 값 | 만들어지는 Secret |
 |---|---|---|
 | `venfit-app` | `venfit-customer-a/central` | `central` |
+| `venfit-app` | `venfit-customer-a/neptune-endpoints` | `neptune-endpoints`(키 `host_writer`, `host_reader`, `port`. 인증은 IAM이라 비밀번호 없음) |
 | `venfit-erp` | `venfit-customer-a/erp` | `erp` |
 | `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
 | `observability` | `venfit-customer-a/slack` | `slack` |
@@ -117,3 +118,4 @@ kubectl kustomize platform/overlays/customer-a
 
 - 앱별 배포 설정(`apps/`), Phoenix(LLM 추적)
 - 네트워크 정책 포트 좁히기(앱 포트가 정해진 뒤)
+- Neptune 네트워크 정책: `venfit-app`의 백엔드(`graph-query`)·동기화 작업(`graph-sync`) 파드만 Neptune 8182로 나가게 한다. 지금 기본안(`app-traffic`)은 VPC 안으로 5432만 열려 있어 8182는 막혀 있다. 두 앱 배포 설정이 생길 때 파드 라벨로 좁힌 8182 규칙을 함께 더한다
