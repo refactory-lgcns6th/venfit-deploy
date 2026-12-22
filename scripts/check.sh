@@ -16,7 +16,11 @@ trap 'rm -rf "$OUT"' EXIT
 fail=0
 
 echo "== 1. 비밀 값 파일"
-bad=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.tfvars$|\.tfstate' || true)
+bad=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.tfvars$|\.tfstate' | grep -vE '(^|/)\.env\.example$' || true)
+# .env.example은 자리만 둔다. 값이 적혀 있으면 막는다
+for f in $(git ls-files | grep -E '(^|/)\.env\.example$' || true); do
+  if grep -nE '^[A-Za-z0-9_]+=[^[:space:]]' "$f"; then bad="$bad $f(값이 있다)"; fi
+done
 if [ -n "$bad" ]; then echo "커밋하면 안 되는 파일: $bad"; fail=1; else echo "없음"; fi
 
 echo "== 2. 렌더"
