@@ -4,7 +4,7 @@
 # 비교하는 manifest는 이 파드가 시작할 때 받은 것이다. S3의 최신 manifest와 비교하면
 # 새 버전이 올라온 순간 세 파드가 한꺼번에 빠져 서비스가 끊긴다.
 set -euo pipefail
-[ "$(cat /data/graph-version)" = "$(jq -er .version /graph/manifest.json)" ]
+[ "$(cat /data/graph-version)" = "$(jq -er .version /data/graph/manifest.json)" ]
 exec 3<>/dev/tcp/127.0.0.1/7687
 printf '\x60\x60\xb0\x17\x00\x00\x04\x05\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00' >&3
 [ "$(head -c 4 <&3 | od -An -tx1 | tr -d ' \n')" != "00000000" ]

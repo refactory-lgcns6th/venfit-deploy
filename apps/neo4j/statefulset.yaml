@@ -1,6 +1,6 @@
 # Neo4j Community 읽기 전용 사본 3개(작업 지시 v10). 영역 a·b·c마다 1개, 저마다 전체 사본을 갖는다(Community는 클러스터링이 없다).
-# 원본은 중앙에 있고, 여기서는 쓰지 않는다. 저장소는 emptyDir: 파드가 새로 뜰 때마다 S3에서 다시 적재한다.
-#   아침 08:50 노드가 켜질 때, 또는 graph-sync가 롤링 재시작할 때 최신 버전이 된다.
+# 원본은 중앙에 있고, 여기서는 쓰지 않는다. 그래프는 gp3 볼륨에 남아 노드가 꺼져도 지워지지 않는다.
+#   아침 08:50 노드가 켜질 때, 또는 graph-sync가 롤링 재시작할 때 새 변경분만 넣어 최신 버전이 된다.
 # 이미지 버전은 레포 루트 versions.env와 같아야 한다(scripts/check.sh가 확인).
 apiVersion: apps/v1
 kind: StatefulSet
@@ -35,6 +35,7 @@ spec:
         runAsUser: 7474 # 이미지의 neo4j 사용자
         runAsGroup: 7474
         fsGroup: 7474
+        fsGroupChangePolicy: OnRootMismatch # 볼륨의 파일마다 권한을 다시 매기지 않아 빨리 뜬다
         seccompProfile: {type: RuntimeDefault}
       topologySpreadConstraints:
         - maxSkew: 1
@@ -62,7 +63,7 @@ spec:
             capabilities: {drop: [ALL]}
           volumeMounts:
             - {name: scripts, mountPath: /scripts}
-            - {name: graph, mountPath: /graph}
+            - {name: data, mountPath: /data}
             - {name: tmp, mountPath: /tmp}
         - name: graph-init
           image: &image neo4j:5.26.35-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
@@ -73,7 +74,6 @@ spec:
           securityContext: *locked
           volumeMounts:
             - {name: scripts, mountPath: /scripts}
-            - {name: graph, mountPath: /graph}
             - {name: data, mountPath: /data}
             - {name: conf, mountPath: /conf-out}
             - {name: work, mountPath: /work}
@@ -116,7 +116,6 @@ spec:
           securityContext: *locked
           volumeMounts:
             - {name: scripts, mountPath: /scripts}
-            - {name: graph, mountPath: /graph, readOnly: true}
             - {name: data, mountPath: /data}
             - {name: conf, mountPath: /var/lib/neo4j/conf}
             - {name: run, mountPath: /var/lib/neo4j/run}
@@ -125,12 +124,18 @@ spec:
       volumes:
         - name: scripts
           configMap: {name: neo4j-scripts}
-        - name: graph # 받은 덤프·변경분. 적재 뒤 지우고 manifest만 남긴다
-          emptyDir: {sizeLimit: 3Gi}
-        - name: data
-          emptyDir: {sizeLimit: 6Gi}
         - {name: conf, emptyDir: {}}
         - {name: work, emptyDir: {sizeLimit: 1Gi}}
         - {name: run, emptyDir: {}}
         - {name: logs, emptyDir: {sizeLimit: 1Gi}}
         - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+  # 파드마다 볼륨 1개(그래프 + 받은 덤프·변경분). 처음 뜬 영역에 묶인다. 파드나 StatefulSet을 지워도 남는다
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: gp3
+        resources:
+          requests:
+            storage: 10Gi
