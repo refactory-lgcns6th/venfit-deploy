@@ -46,7 +46,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: allow-dns-and-same-namespace, namespace: venfit-app}
 spec:
-  podSelector: {}
+  podSelector: # Neo4j 파드는 뺀다. 정책은 더해지기만 해서 여기 들어가면 apps/neo4j의 제한이 소용없다
+    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [neo4j]}]
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{podSelector: {}}]
@@ -124,7 +125,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: app-traffic, namespace: venfit-app}
 spec:
-  podSelector: {}
+  podSelector: # Neo4j 파드는 뺀다. 정책은 더해지기만 해서 여기 들어가면 apps/neo4j의 제한이 소용없다
+    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [neo4j]}]
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{ipBlock: {cidr: 10.30.0.0/16}}]

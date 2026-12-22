@@ -17,6 +17,7 @@
 | `argocd/apps/` | Argo CD Application 목록. 파일을 더하면 자동 등록된다. 관측·점검 도구와 Argo Rollouts(카나리·블루/그린) |
 | `platform/base/` | 네임스페이스 5개, 네임스페이스별 `SecretStore` |
 | `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`) |
+| `versions.env` | 여러 곳이 같이 쓰는 이미지 버전. Neo4j Community **5.26.35**(다이제스트 고정). 중앙 EC2와 로컬도 같은 값을 쓴다 |
 | `apps/` | 앱별 배포 설정. 공통 틀은 `apps/_template/`(일반), `_template-canary/`(웹·백엔드), `_template-bluegreen/`(에이전트), 규칙은 [apps/README.md](apps/README.md) |
 
 ## 인프라와 맞춰야 하는 이름 (venfit-infra-customer 기준)
@@ -25,8 +26,8 @@
 |---|---|
 | 네임스페이스 | `venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`, `observability` (+ 인프라가 만드는 `cicd`, `argocd`) |
 | 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 Valkey 비밀번호만, `argocd`는 있음) |
-| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neptune-endpoints`(Neptune 주소)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
-| IRSA 역할 | `venfit-customer-a-<backend, mirror, neptune-read, neptune-write, agent, es-snapshot, grafana, secret-reader-<app, erp, agent, crawl, observability, argocd>>` |
+| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neo4j-auth`(Neo4j 계정)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
+| IRSA 역할 | `venfit-customer-a-<backend, mirror, graph-sync, graph-loader, agent, es-snapshot, grafana, secret-reader-<app, erp, agent, crawl, observability, argocd>>` |
 | 우선순위 | `venfit-business`(업무 파드), `venfit-platform`(운영 도구) |
 | 디스크 | StorageClass `gp3` |
 | ECR | `venfit-customer-a/<backend, frontend, agent, mirror, erp-adapter, crawler>` |
@@ -35,7 +36,7 @@
 
 ## 처음 연결하는 순서 (인프라 apply 뒤, 사람이 실행)
 
-1. `platform/overlays/customer-a/service-accounts.yaml`과 `observability/elastic/setup-job.yaml`(스냅샷 버킷 이름)의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
+1. `platform/overlays/customer-a/service-accounts.yaml`과 `observability/elastic/setup-job.yaml`(스냅샷 버킷 이름), `apps/neo4j/kustomization.yaml`·`apps/graph-sync/`(mirror 버킷 이름)의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
 2. 이 레포는 공개라 Argo CD에 따로 접근을 등록하지 않아도 읽을 수 있다.
 3. `kubectl apply -n argocd -f argocd/root.yaml`
 4. Argo CD 화면(`kubectl -n argocd port-forward svc/argo-cd-argocd-server 8080:80`)에서 `platform`이 Synced인지 본다.
@@ -47,7 +48,7 @@
 | 네임스페이스 | 비밀 값 | 만들어지는 Secret |
 |---|---|---|
 | `venfit-app` | `venfit-customer-a/central` | `central` |
-| `venfit-app` | `venfit-customer-a/neptune-endpoints` | `neptune-endpoints`(키 `host_writer`, `host_reader`, `port`. 인증은 IAM이라 비밀번호 없음) |
+| `venfit-app` | `venfit-customer-a/neo4j-auth` | `neo4j-auth`(키 `username`, `password`) |
 | `venfit-erp` | `venfit-customer-a/erp` | `erp` |
 | `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
 | `observability` | `venfit-customer-a/slack` | `slack` |
@@ -65,6 +66,7 @@
 |---|---|---|
 | 공통 | 같은 네임스페이스 | 같은 네임스페이스, DNS |
 | `venfit-app` | 내부 ALB(VPC 안 주소) | agent·erp·crawl·observability, RDS 5432, 바깥 443(온프레미스·메타데이터 제외) |
+| `venfit-app`의 Neo4j 파드 | 라벨 `venfit.io/graph-query: "true"` 파드만, 7687만 | DNS, 바깥 443(S3·STS) |
 | `venfit-agent` | `venfit-app` | `venfit-app`(도구 API), observability, 바깥 443(Bedrock) |
 | `venfit-erp` | `venfit-app` | **온프레미스 10.40.0.0/16**, observability |
 | `venfit-crawl` | `venfit-app` | observability, 바깥 80·443(VPC 안·온프레미스·메타데이터 제외) |
@@ -101,6 +103,8 @@ PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌
 3. 렌더 결과와 `argocd/`가 쿠버네티스 1.35 형식에 맞는지(kubeconform 0.8.0, Argo CD·External Secrets 형식 포함)
 4. 평문 `Secret`이 없는지(비밀 값은 `ExternalSecret`으로만)
 5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지. 규칙은 [apps/README.md](apps/README.md)
+6. Neo4j 이미지가 `versions.env`와 같은지
+7. 그래프 변경분 검사기 시험(`apps/neo4j/tests/check-delta.sh`)
 
 로컬에서는 kustomize, kubeconform, PyYAML을 설치한 뒤 `scripts/check.sh`를 돌린다. 렌더만 볼 때는:
 
@@ -118,4 +122,4 @@ kubectl kustomize platform/overlays/customer-a
 
 - 앱별 배포 설정(`apps/`), Phoenix(LLM 추적)
 - 네트워크 정책 포트 좁히기(앱 포트가 정해진 뒤)
-- Neptune 네트워크 정책: `venfit-app`의 백엔드(`graph-query`)·동기화 작업(`graph-sync`) 파드만 Neptune 8182로 나가게 한다. 지금 기본안(`app-traffic`)은 VPC 안으로 5432만 열려 있어 8182는 막혀 있다. 두 앱 배포 설정이 생길 때 파드 라벨로 좁힌 8182 규칙을 함께 더한다
+- 그래프 동기화 작업(`apps/graph-sync`): 앱 이미지가 나오면 다이제스트를 넣고 `suspend: false`

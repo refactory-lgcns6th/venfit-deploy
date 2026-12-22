@@ -1,0 +1,16 @@
+# 그래프 동기화 작업(작업 지시 v10). 앱 이미지는 백엔드 팀이 만든다. 여기는 일정과 권한만.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: venfit-app
+labels:
+  - pairs:
+      app.kubernetes.io/name: graph-sync
+      app.kubernetes.io/part-of: venfit
+    includeTemplates: true
+resources:
+  - cronjob.yaml
+  - rbac.yaml
+images: # 이미지가 나오면 다이제스트를 바꾸고 cronjob.yaml의 suspend를 false로 한다
+  - name: mirror
+    newName: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/mirror
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

@@ -1,0 +1,136 @@
+# Neo4j Community 읽기 전용 사본 3개(작업 지시 v10). 영역 a·b·c마다 1개, 저마다 전체 사본을 갖는다(Community는 클러스터링이 없다).
+# 원본은 중앙에 있고, 여기서는 쓰지 않는다. 저장소는 emptyDir: 파드가 새로 뜰 때마다 S3에서 다시 적재한다.
+#   아침 08:50 노드가 켜질 때, 또는 graph-sync가 롤링 재시작할 때 최신 버전이 된다.
+# 이미지 버전은 레포 루트 versions.env와 같아야 한다(scripts/check.sh가 확인).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: neo4j
+  labels: &labels
+    app.kubernetes.io/name: neo4j
+    app.kubernetes.io/part-of: venfit
+spec:
+  serviceName: neo4j
+  replicas: 3
+  revisionHistoryLimit: 3
+  podManagementPolicy: Parallel # 아침에 셋이 함께 뜬다. 롤링 재시작은 이 값과 관계없이 하나씩이다
+  minReadySeconds: 10
+  updateStrategy: {type: RollingUpdate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: neo4j
+  template:
+    metadata:
+      labels:
+        <<: *labels
+        venfit.io/tier: business
+    spec:
+      priorityClassName: venfit-business
+      serviceAccountName: graph-loader # IRSA: mirror 버킷 graph/ 읽기만
+      # 서비스 이름이 neo4j라 쿠버네티스가 NEO4J_PORT 같은 변수를 넣고, 이미지는 NEO4J_*를 모두 설정으로 읽어 시작에 실패한다
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 7474 # 이미지의 neo4j 사용자
+        runAsGroup: 7474
+        fsGroup: 7474
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: neo4j
+      initContainers:
+        # Neo4j 이미지에는 AWS CLI가 없어 받는 일만 따로 한다
+        - name: graph-fetch
+          image: public.ecr.aws/aws-cli/aws-cli:2.44.2@sha256:8e55a5c3781f1955396e0192a05385a2f654796a17f77dee5180ea34a7dac315
+          command: ["bash", "/scripts/fetch.sh"]
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: AWS_REGION, value: ap-northeast-2}
+          envFrom:
+            - configMapRef: {name: neo4j-graph}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext: &locked
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: graph, mountPath: /graph}
+            - {name: tmp, mountPath: /tmp}
+        - name: graph-init
+          image: &image neo4j:5.26.35-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+          command: ["bash", "/scripts/graph-init.sh"]
+          resources: &resources
+            requests: {cpu: 250m, memory: 2Gi}
+            limits: {memory: 3Gi}
+          securityContext: *locked
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: graph, mountPath: /graph}
+            - {name: data, mountPath: /data}
+            - {name: conf, mountPath: /conf-out}
+            - {name: work, mountPath: /work}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: neo4j
+          image: *image
+          env:
+            # 이미지는 NEO4J_로 시작하는 변수를 모두 설정으로 읽는다. 계정 변수에는 그 이름을 쓰지 않는다
+            - name: GRAPH_DB_USER
+              valueFrom: {secretKeyRef: {name: neo4j-auth, key: username}}
+            - name: GRAPH_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: neo4j-auth, key: password}}
+            - {name: NEO4J_AUTH, value: $(GRAPH_DB_USER)/$(GRAPH_DB_PASSWORD)}
+            - {name: NEO4J_server_databases_default__to__read__only, value: "true"} # 쓰기 경로 없음
+            - {name: NEO4J_server_http_enabled, value: "false"} # 7474를 끄고 bolt만
+            - {name: NEO4J_server_memory_heap_initial__size, value: 1g}
+            - {name: NEO4J_server_memory_heap_max__size, value: 1g}
+            - {name: NEO4J_server_memory_pagecache_size, value: 512m}
+            - {name: NEO4J_dbms_usage__report_enabled, value: "false"} # 사용 통계를 밖으로 보내지 않는다
+          ports:
+            - {name: bolt, containerPort: 7687}
+          startupProbe: # 적재는 초기화 컨테이너가 끝냈으므로 여기서는 JVM 시작만 기다린다(최대 5분)
+            exec: {command: ["bash", "/scripts/ready.sh", "startup"]}
+            periodSeconds: 10
+            timeoutSeconds: 20
+            failureThreshold: 30
+          readinessProbe:
+            exec: {command: ["bash", "/scripts/ready.sh"]}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: {command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7687"]}
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle:
+            preStop: {exec: {command: ["sleep", "5"]}} # 서비스에서 빠진 뒤 끈다
+          resources: *resources
+          securityContext: *locked
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: graph, mountPath: /graph, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: conf, mountPath: /var/lib/neo4j/conf}
+            - {name: run, mountPath: /var/lib/neo4j/run}
+            - {name: logs, mountPath: /logs}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: scripts
+          configMap: {name: neo4j-scripts}
+        - name: graph # 받은 덤프·변경분. 적재 뒤 지우고 manifest만 남긴다
+          emptyDir: {sizeLimit: 3Gi}
+        - name: data
+          emptyDir: {sizeLimit: 6Gi}
+        - {name: conf, emptyDir: {}}
+        - {name: work, emptyDir: {sizeLimit: 1Gi}}
+        - {name: run, emptyDir: {}}
+        - {name: logs, emptyDir: {sizeLimit: 1Gi}}
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}

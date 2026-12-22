@@ -1,0 +1,22 @@
+# Neo4j 전용. 정책은 더해지기만 하므로, 네임스페이스 공통 정책(allow-dns-and-same-namespace, app-traffic)은 Neo4j 파드를 뺀다
+# (platform/overlays/customer-a/network-policies.yaml). 대역은 그 파일과 같다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: neo4j-traffic
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: neo4j
+  policyTypes: [Ingress, Egress]
+  ingress: # 그래프를 조회하는 백엔드 파드(graph_query)만. 라벨이 없으면 같은 네임스페이스여도 막힌다
+    - from:
+        - podSelector: {matchLabels: {venfit.io/graph-query: "true"}}
+      ports: [{protocol: TCP, port: 7687}]
+  egress: # 초기화 컨테이너가 S3·STS에서 받는다(443. S3는 게이트웨이 엔드포인트로 간다)
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.30.0.0/16, 10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]

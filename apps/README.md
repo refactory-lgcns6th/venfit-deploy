@@ -8,7 +8,8 @@
 | `frontend/` | `venfit-app` | (AWS 권한 없음) | `venfit-business` |
 | `event-handler/`, `scheduler/` | `venfit-app` | `event-handler`, `scheduler` | `venfit-business` |
 | `mirror/` | `venfit-app` | `mirror` | `venfit-business` |
-| `graph-sync/` | `venfit-app` | `graph-sync`(Neptune 쓰기·일괄 적재), 주소는 ExternalSecret `neptune-endpoints` | `venfit-business` |
+| [`graph-sync/`](graph-sync/) | `venfit-app` | `graph-sync`(mirror 버킷 `graph/`, Neo4j 다시 띄우기). 이미지가 나올 때까지 멈춤 | `venfit-business` |
+| [`neo4j/`](neo4j/) | `venfit-app` | `graph-loader`(mirror 버킷 `graph/` 읽기), 계정은 ExternalSecret `neo4j-auth` | `venfit-business` |
 | `erp-adapter/` | `venfit-erp` | (AWS 권한 없음) | `venfit-business` |
 | `agent/` | `venfit-agent` | `agent` | `venfit-business` |
 | [`valkey/`](valkey/) | `venfit-agent` | (AWS 권한 없음, 비밀번호는 ExternalSecret `valkey`) | `venfit-business` |
