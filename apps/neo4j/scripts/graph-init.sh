@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# 초기화 2단계(Neo4j 이미지): 기준 덤프 적재 → 변경분 적용 → 인덱스 대기 → 검증.
+# 초기화 2단계(Neo4j 이미지): 디스크에 남은 그래프에 아직 넣지 않은 변경분만 적용하고 검증한다.
+#   처음 뜰 때, 기준 덤프가 바뀌었을 때, 앞 적용이 끝나지 못했을 때만 기준 덤프부터 다시 넣는다.
+#   새 변경분이 없으면 Neo4j를 띄우지 않고 바로 끝난다.
 # 하나라도 어긋나면 실패하고 본 컨테이너는 뜨지 않는다(다른 두 파드가 옛 버전으로 계속 답한다).
 #
 # manifest.json (형식 1)
@@ -9,10 +11,12 @@
 #    "labels": ["Part", ...], "relationship_types": ["HAS_SPEC", ...],
 #    "node_count": 10, "relationship_count": 9}
 set -euo pipefail
-: "${GRAPH_DIR:=/graph}" "${DATA_DIR:=/data}" "${WORK_DIR:=/work}" "${CONF_OUT:=/conf-out}"
+: "${DATA_DIR:=/data}" "${GRAPH_DIR:=${DATA_DIR}/graph}" "${WORK_DIR:=/work}" "${CONF_OUT:=/conf-out}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOME_DIR=/var/lib/neo4j
 M="${GRAPH_DIR}/manifest.json"
+APPLIED="${DATA_DIR}/graph-applied"   # 디스크의 그래프에 넣은 것: 첫 줄 기준 덤프, 다음 줄부터 변경분("이름 sha256")
+DONE="${DATA_DIR}/graph-version"      # 검증까지 끝난 버전(ready.sh가 본다)
 T0=$(date +%s)
 log() { printf '[%3ds] %s\n' "$(( $(date +%s) - T0 ))" "$*"; }
 die() { log "실패: $*"; exit 1; }
@@ -29,6 +33,7 @@ check_file() { # $1 key, $2 sha256
 }
 [ "$(m .base.key)" = "graph/base-v${BASE_VERSION}.dump" ] || die "기준 덤프 이름과 base_version이 다르다"
 check_file "$(m .base.key)" "$(m .base.sha256)"
+WANT=("$(m .base.key) $(m .base.sha256)")
 v=$BASE_VERSION
 DELTAS=()
 while IFS=$'\t' read -r dv key sha; do
@@ -36,20 +41,41 @@ while IFS=$'\t' read -r dv key sha; do
   [ "$dv" -eq $((v + 1)) ] || die "변경분 버전이 이어지지 않는다: ${v} 다음에 ${dv}"
   [ "$key" = "graph/delta-v${dv}.cypher" ] || die "변경분 이름과 버전이 다르다: ${key}"
   check_file "$key" "$sha"
-  DELTAS+=("${GRAPH_DIR}/${key#graph/}")
+  DELTAS+=("${GRAPH_DIR}/${key#graph/}"); WANT+=("${key} ${sha}")
   v=$dv
 done < <(jq -r '.deltas[]? | [.version, .key, .sha256] | @tsv' "$M")
 [ "$v" -eq "$VERSION" ] || die "마지막 변경분(${v})이 manifest 버전(${VERSION})과 다르다"
 log "manifest 확인: 기준 v${BASE_VERSION} + 변경분 ${#DELTAS[@]}개 = v${VERSION}"
 
-# ---------- 2. 변경분 검사: 허용한 연산과 라벨만 ----------
+# ---------- 2. 이어서 넣을 수 있는지: 넣은 목록이 manifest 목록의 앞부분과 똑같아야 한다 ----------
+FULL=""
+HAVE=()
+if [ -s "$APPLIED" ] && [ -s "$DONE" ] && [ -d "${DATA_DIR}/databases/neo4j" ]; then
+  mapfile -t HAVE < "$APPLIED"
+  if [ "${#HAVE[@]}" -gt "${#WANT[@]}" ]; then FULL="디스크가 manifest보다 새 버전"; fi
+  for i in "${!HAVE[@]}"; do
+    [ -n "$FULL" ] || [ "${HAVE[$i]}" = "${WANT[$i]}" ] || FULL="넣은 파일이 manifest와 다름(${HAVE[$i]%% *})"
+  done
+else
+  FULL="처음이거나 앞 적용이 끝나지 않음"
+fi
+if [ -n "$FULL" ]; then
+  log "기준 덤프부터 넣는다: ${FULL}"
+else
+  DELTAS=("${DELTAS[@]:$(( ${#HAVE[@]} - 1 ))}")
+  log "디스크의 v$(cat "$DONE")에서 이어서: 새 변경분 ${#DELTAS[@]}개"
+fi
+
+# ---------- 3. 변경분 검사: 허용한 연산과 라벨만 ----------
 LABELS=$(m '.labels | join(",")'); TYPES=$(m '.relationship_types | join(",")')
 for d in "${DELTAS[@]}"; do
   perl "${HERE}/check-delta.pl" "$LABELS" "$TYPES" "$d" || die "허용하지 않는 Cypher: $(basename "$d")"
 done
 
-# ---------- 3. 기준 덤프 적재 ----------
-rm -rf "${DATA_DIR:?}"/* "${WORK_DIR:?}"/*
+# ---------- 4. 준비와 기준 덤프 적재 ----------
+rm -rf "${WORK_DIR:?}"/*
+# 계정이 든 system DB는 남기지 않는다. 본 컨테이너가 뜰 때마다 비밀 값 neo4j-auth로 새로 만들어, 비밀번호를 바꿔도 그대로 따라간다
+rm -rf "${DATA_DIR:?}"/{databases,transactions}/system "${DATA_DIR:?}"/{dbms,server_id}
 mkdir -p "${WORK_DIR}/conf" "${WORK_DIR}/load" "${WORK_DIR}/logs" "${WORK_DIR}/run"
 cp "${HOME_DIR}"/conf/* "${CONF_OUT}/"          # 본 컨테이너의 conf(루트 파일 시스템이 읽기 전용이라 볼륨에 둔다)
 cp "${HOME_DIR}"/conf/* "${WORK_DIR}/conf/"
@@ -70,12 +96,21 @@ CONF
 while IFS='=' read -r key _; do sed -i "/^${key//./\\.}=/d" "${WORK_DIR}/conf/neo4j.conf"; done < "${WORK_DIR}/init.conf"
 cat "${WORK_DIR}/init.conf" >> "${WORK_DIR}/conf/neo4j.conf"
 export NEO4J_CONF="${WORK_DIR}/conf" HOME="${WORK_DIR}"
-ln -s "${GRAPH_DIR}/base-v${BASE_VERSION}.dump" "${WORK_DIR}/load/neo4j.dump"
-HEAP_SIZE="${INIT_HEAP:-1g}" neo4j-admin database load neo4j --from-path="${WORK_DIR}/load" --overwrite-destination=true >"${WORK_DIR}/load.log" 2>&1 \
-  || { tail -20 "${WORK_DIR}/load.log"; die "덤프 적재"; }
-log "기준 덤프 적재 끝"
+if [ -z "$FULL" ] && [ "${#DELTAS[@]}" -eq 0 ]; then
+  log "끝: v${VERSION}, 바뀐 것 없음"
+  exit 0
+fi
+# 여기서부터 그래프를 바꾼다. 끝나지 못하면 표시가 없으므로 다음번에 기준 덤프부터 다시 넣는다
+rm -f "$APPLIED" "$DONE"; sync "$DATA_DIR"
+if [ -n "$FULL" ]; then
+  rm -rf "${DATA_DIR:?}"/{databases,transactions}
+  ln -s "${GRAPH_DIR}/base-v${BASE_VERSION}.dump" "${WORK_DIR}/load/neo4j.dump"
+  HEAP_SIZE="${INIT_HEAP:-1g}" neo4j-admin database load neo4j --from-path="${WORK_DIR}/load" --overwrite-destination=true >"${WORK_DIR}/load.log" 2>&1 \
+    || { tail -20 "${WORK_DIR}/load.log"; die "덤프 적재"; }
+  log "기준 덤프 적재 끝"
+fi
 
-# ---------- 4·5. 쓰기 모드로 잠깐 띄워 변경분 적용 ----------
+# ---------- 5. 쓰기 모드로 잠깐 띄워 변경분 적용 ----------
 neo4j console >"${WORK_DIR}/console.log" 2>&1 &
 NEO_PID=$!
 trap 'kill "$NEO_PID" 2>/dev/null || true' EXIT
@@ -95,7 +130,7 @@ if [ "${#DELTAS[@]}" -gt 0 ]; then
   log "변경분 ${#DELTAS[@]}개 적용(문장 $(grep -cE ';[[:space:]]*$' "${WORK_DIR}/deltas.cypher")개)"
 fi
 
-# ---------- 6·7. 인덱스(덤프와 변경분의 CREATE INDEX)가 모두 준비되기를 기다린 뒤 검증 ----------
+# ---------- 6. 인덱스(덤프와 변경분의 CREATE INDEX)가 모두 준비되기를 기다린 뒤 검증 ----------
 cat > "${WORK_DIR}/verify.cypher" <<'CYPHER'
 CALL db.awaitIndexes(600);
 SHOW INDEXES YIELD state WHERE state <> 'ONLINE' RETURN 'index=' + toString(count(*)) AS x;
@@ -114,6 +149,7 @@ while read -r x; do [ -z "$x" ] || [[ ",${LABELS}," == *",${x},"* ]] || die "스
 while read -r x; do [ -z "$x" ] || [[ ",${TYPES}," == *",${x},"* ]] || die "스키마에 없는 관계: ${x}"; done < <(got type)
 kill "$NEO_PID"; wait "$NEO_PID" || true
 trap - EXIT
-echo "$VERSION" > "${DATA_DIR}/graph-version"
-rm -rf "${GRAPH_DIR:?}"/*.dump "${GRAPH_DIR:?}"/*.cypher   # 노드 디스크를 비운다. manifest는 상태 확인이 쓴다
+printf '%s\n' "${WANT[@]}" > "$APPLIED"
+echo "$VERSION" > "$DONE"
+sync "$APPLIED" "$DONE" "$DATA_DIR"
 log "끝: v${VERSION}, 노드 ${nodes}, 관계 ${rels}"

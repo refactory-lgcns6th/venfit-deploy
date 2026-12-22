@@ -7,7 +7,7 @@
 | 이미지 | `neo4j:5.26.35-community` (다이제스트는 [`versions.env`](../../versions.env). 5의 장기 지원판. 중앙·로컬도 같은 값) |
 | 파드 | 3개, 영역마다 1개. Community는 클러스터링이 없어 저마다 전체 사본을 갖는다 |
 | 메모리 | 요청 2Gi, 한도 3Gi(힙 1GB, 페이지 캐시 512MB) |
-| 저장소 | `emptyDir`. 파드가 새로 뜰 때마다 S3에서 다시 적재한다 |
+| 저장소 | 파드마다 gp3 볼륨 10Gi. **노드가 꺼져도 그래프가 남고, 켜질 때 새 변경분만 넣는다** |
 | 주소 | `bolt://neo4j.venfit-app:7687` (`neo4j://`가 아니다. HTTP 7474는 끔) |
 | 계정 | Secret `neo4j-auth`의 `username`, `password` |
 | 접속 허용 | 라벨 `venfit.io/graph-query: "true"`가 있는 `venfit-app` 파드만 |
@@ -20,18 +20,38 @@
 
 ## 파드가 뜰 때 하는 일
 
-1. `graph-fetch`(AWS CLI 이미지, Neo4j 이미지에는 AWS CLI가 없다): mirror 버킷 `graph/`에서 manifest와 파일을 받고 manifest 해시를 대조한다.
-2. `graph-init`(Neo4j 이미지): 파일 해시와 버전 순서 확인 → 변경분 문장 검사 → 기준 덤프 적재 → 쓰기 모드로 잠깐 시작(127.0.0.1만) → 변경분 적용 → 인덱스 대기 → 노드·관계 수와 라벨 확인
+1. `graph-fetch`(AWS CLI 이미지, Neo4j 이미지에는 AWS CLI가 없다): mirror 버킷 `graph/`에서 manifest를 받아 해시를 대조하고, 디스크에 없는 파일만 받는다.
+2. `graph-init`(Neo4j 이미지): 파일 해시와 버전 순서를 확인하고, 디스크에 넣은 목록(`/data/graph-applied`)과 manifest를 비교한다.
+   - **새 변경분이 없으면** 바로 끝난다(Neo4j를 띄우지 않는다).
+   - **새 변경분이 있으면** 문장 검사 → 쓰기 모드로 잠깐 시작(127.0.0.1만) → 새 변경분만 적용 → 인덱스 대기 → 노드·관계 수와 라벨 확인.
+   - **처음이거나, 기준 덤프가 바뀌었거나, 앞 적용이 끝나지 못했으면** 기준 덤프부터 다시 넣는다. 덤프도 디스크에 남아 있어 다시 받지 않는다.
 3. `neo4j`: 읽기 전용으로 시작한다. bolt가 답하고 적용한 버전이 받은 manifest와 같아야 Ready가 된다.
 
 하나라도 어긋나면 그 파드는 뜨지 않고, 롤링 재시작이면 나머지 두 파드가 옛 버전으로 계속 답한다.
 첫 묶음이 `graph/`에 오기 전에는 세 파드가 모두 `Init` 상태로 기다린다.
+계정은 파드가 뜰 때마다 Secret `neo4j-auth`로 새로 만든다. 비밀번호를 바꾸면 파드를 다시 시작한다.
+
+## 처음 설치할 때: 그 시점의 중앙 그래프를 넣는다
+
+기준 덤프는 **고객사에 처음 설치할 때 한 번** 만든다. 그 뒤로는 변경분만 보낸다(주기적으로 새 덤프를 내지 않는다. 사용자 결정 2026-12-22).
+
+1. (중앙) 중앙 Neo4j를 멈추고 덤프를 뜬다. 지금 버전이 N이면 이름은 `base-vN.dump`다.
+2. (중앙) `base_version`과 `version`이 모두 N이고 `deltas`가 빈 목록인 `manifest.json`을 만들고, 배포 묶음에 넣어 서명한다.
+3. (고객사 설치 담당) 서명과 해시를 확인한 뒤 아래 순서로 올린다. `graph-sync` 앱이 나오면 이 일도 앱이 한다.
+   ```
+   aws s3 cp base-vN.dump         s3://<mirror 버킷>/graph/base-vN.dump
+   aws s3 cp manifest.json        s3://<mirror 버킷>/graph/manifest.json
+   aws s3 cp manifest.json.sha256 s3://<mirror 버킷>/graph/manifest.json.sha256
+   ```
+4. 다음 변경분은 `delta-v(N+1).cypher`부터 이어진다. manifest의 `base`는 그대로 두고 `deltas`에 더한다.
+
+S3의 기준 덤프와 변경분은 지우지 않는다. 볼륨이 고장 나 새로 만들어지면 여기서 처음부터 다시 채운다.
 
 ## S3 `graph/` 형식 (중앙 배치 → graph-sync → 이 파드)
 
 | 파일 | 내용 |
 |---|---|
-| `graph/base-vN.dump` | 기준 덤프(`neo4j-admin database dump neo4j`). 변경분이 10개를 넘거나 주 1회가 되면 새로 낸다 |
+| `graph/base-vN.dump` | 기준 덤프(`neo4j-admin database dump neo4j`). 고객사 첫 설치 때 한 번. 새로 내면(변경분이 아주 많이 쌓였을 때 등) 파드가 알아서 처음부터 다시 넣는다 |
 | `graph/delta-vN.cypher` | v(N-1) → vN 변경분 |
 | `graph/manifest.json` | 아래 형식 |
 | `graph/manifest.json.sha256` | 위 파일의 sha256(64자리). graph-sync가 서명 확인 뒤 만든다 |
@@ -70,3 +90,12 @@ kubectl -n venfit-app get pods -l app.kubernetes.io/name=neo4j -o wide
 kubectl -n venfit-app logs neo4j-0 -c graph-init
 kubectl -n venfit-app rollout status statefulset/neo4j
 ```
+
+파드 하나의 그래프를 일부러 처음부터 다시 채우려면(데이터가 의심스러울 때) 한 개씩 한다. 나머지 두 개가 계속 답한다.
+
+```
+kubectl -n venfit-app delete pvc data-neo4j-0 --wait=false
+kubectl -n venfit-app delete pod neo4j-0
+```
+
+볼륨은 처음 만든 영역에 묶인다. 그 영역이 멈추면 그 파드는 기다리고, 나머지 두 개가 답한다. 볼륨은 StatefulSet을 지워도 남으므로 정리할 때는 PVC까지 지운다(venfit-infra-customer `90_destroy.sh`가 모든 PVC를 지운다).
