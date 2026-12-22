@@ -1,0 +1,19 @@
+# 그래프 동기화 작업(앱 이미지가 나올 때까지 멈춤). 설정: apps/graph-sync/
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: graph-sync
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/refactory-lgcns6th/venfit-deploy.git
+    targetRevision: main
+    path: apps/graph-sync
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: venfit-app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

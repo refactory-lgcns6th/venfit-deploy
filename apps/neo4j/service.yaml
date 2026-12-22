@@ -1,0 +1,15 @@
+# 주소: bolt://neo4j:7687 (같은 네임스페이스), bolt://neo4j.venfit-app:7687. 계정은 Secret neo4j-auth(username, password).
+# neo4j:// 가 아니라 bolt:// 를 쓴다. neo4j://는 서버가 알려 준 주소로 다시 붙는데, 여기는 서로 모르는 단독 서버 3개다.
+# 연결마다 세 파드에 나뉜다. 롤링 재시작 때 끊긴 연결은 드라이버가 다시 맺는다(읽기 트랜잭션 함수 사용).
+apiVersion: v1
+kind: Service
+metadata:
+  name: neo4j
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: neo4j
+  ports:
+    - name: bolt
+      port: 7687
+      targetPort: bolt

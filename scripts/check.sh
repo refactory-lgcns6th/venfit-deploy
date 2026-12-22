@@ -5,6 +5,7 @@
 #   3) 렌더 결과와 argocd/ 를 쿠버네티스 형식(kubeconform)으로 검사
 #   4) 평문 Secret이 없는지 (비밀 값은 ExternalSecret으로만)
 #   5) 업무 파드 규칙(scripts/check_rules.py, PyYAML 필요): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지
+#   6) Neo4j 이미지가 versions.env와 같은지  7) 그래프 변경분 검사기 시험(apps/neo4j/tests)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -45,5 +46,14 @@ fi
 echo "== 5. 업무 파드 규칙"
 PY="$(command -v python3 || command -v python)"
 "$PY" scripts/check_rules.py "$OUT" argocd || fail=1
+
+echo "== 6. Neo4j 이미지 버전(versions.env와 같은지)"
+. ./versions.env
+want="neo4j:${NEO4J_VERSION}@${NEO4J_DIGEST}"
+got=$(grep -hoE 'neo4j:[0-9][^ "]*' "$OUT/apps_neo4j.yaml" | sort -u)
+if [ "$got" = "$want" ]; then echo "ok  $want"; else echo "다르다: $got (versions.env: $want)"; fail=1; fi
+
+echo "== 7. 그래프 변경분 검사기(check-delta.pl)"
+if command -v perl >/dev/null; then bash apps/neo4j/tests/check-delta.sh || fail=1; else echo "perl이 없어 건너뜀"; fi
 
 exit $fail

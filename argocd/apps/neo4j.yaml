@@ -1,0 +1,19 @@
+# Neo4j 읽기 전용 사본 3개(그래프 DB). 설정: apps/neo4j/. Elasticsearch(elastic.yaml)와 같이 sync wave를 두지 않는다
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: neo4j
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/refactory-lgcns6th/venfit-deploy.git
+    targetRevision: main
+    path: apps/neo4j
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: venfit-app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

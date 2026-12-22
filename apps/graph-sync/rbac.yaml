@@ -1,0 +1,18 @@
+# 새 버전이 오면 Neo4j를 하나씩 다시 띄운다(파드 틀의 주석을 바꾸는 patch). 이 StatefulSet 하나에 get·patch만 준다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: graph-sync
+rules:
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    resourceNames: [neo4j]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: graph-sync
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: graph-sync}
+subjects:
+  - {kind: ServiceAccount, name: graph-sync, namespace: venfit-app}
