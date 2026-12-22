@@ -18,6 +18,7 @@
 | `platform/base/` | 네임스페이스 5개, 네임스페이스별 `SecretStore` |
 | `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`) |
 | `versions.env` | 여러 곳이 같이 쓰는 이미지 버전. Neo4j Community **5.26.35**(다이제스트 고정). 중앙 EC2와 로컬도 같은 값을 쓴다 |
+| `local/` | 노트북용 Neo4j compose(쓰기 가능). 사용법은 [local/README.md](local/README.md) |
 | `apps/` | 앱별 배포 설정. 공통 틀은 `apps/_template/`(일반), `_template-canary/`(웹·백엔드), `_template-bluegreen/`(에이전트), 규칙은 [apps/README.md](apps/README.md) |
 
 ## 인프라와 맞춰야 하는 이름 (venfit-infra-customer 기준)
