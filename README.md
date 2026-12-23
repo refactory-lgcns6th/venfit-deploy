@@ -26,8 +26,8 @@
 | 무엇 | 값 |
 |---|---|
 | 네임스페이스 | `venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`, `observability` (+ 인프라가 만드는 `cicd`, `argocd`) |
-| 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 Valkey 비밀번호만, `argocd`는 있음) |
-| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neo4j-auth`(Neo4j 계정)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
+| 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 Valkey 비밀번호와 `agent-db`만, `argocd`는 있음) |
+| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neo4j-auth`(Neo4j 계정)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/agent-db`(에이전트 체크포인트 전용 DB 계정, `venfit-agent`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
 | IRSA 역할 | `venfit-customer-a-<backend, mirror, graph-sync, graph-loader, agent, es-snapshot, grafana, secret-reader-<app, erp, agent, crawl, observability, argocd>>` |
 | 우선순위 | `venfit-business`(업무 파드), `venfit-platform`(운영 도구) |
 | 디스크 | StorageClass `gp3` |
@@ -51,6 +51,7 @@
 |---|---|---|
 | `venfit-app` | `venfit-customer-a/central` | `central` |
 | `venfit-app` | `venfit-customer-a/neo4j-auth` | `neo4j-auth`(키 `username`, `password`) |
+| `venfit-agent` | `venfit-customer-a/agent-db` | `agent-db`(키 `username`, `password`, `host`, `port`, `dbname`, `schema`) |
 | `venfit-erp` | `venfit-customer-a/erp` | `erp` |
 | `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
 | `observability` | `venfit-customer-a/slack` | `slack` |
@@ -69,7 +70,7 @@
 | 공통 | 같은 네임스페이스 | 같은 네임스페이스, DNS |
 | `venfit-app` | 내부 ALB(VPC 안 주소) | agent·erp·crawl·observability, RDS 5432, 바깥 443(온프레미스·메타데이터 제외) |
 | `venfit-app`의 Neo4j 파드 | 라벨 `venfit.io/graph-query: "true"` 파드만, 7687만 | DNS, 바깥 443(S3·STS) |
-| `venfit-agent` | `venfit-app` | `venfit-app`(도구 API), observability, 바깥 443(Bedrock) |
+| `venfit-agent` | `venfit-app` | `venfit-app`(도구 API), observability, 바깥 443(Bedrock). 라벨 `app.kubernetes.io/name: agent` 파드만 DB 서브넷 5432(체크포인트) |
 | `venfit-erp` | `venfit-app` | **온프레미스 10.40.0.0/16**, observability |
 | `venfit-crawl` | `venfit-app` | observability, 바깥 80·443(VPC 안·온프레미스·메타데이터 제외) |
 | `observability` | 업무 네임스페이스 | VPC 안 443·5432(쿠버네티스 API, Phoenix DB), 바깥 443(S3·CloudWatch·Slack) |
