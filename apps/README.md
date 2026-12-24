@@ -28,7 +28,7 @@
 - 진행 상황은 Argo CD 화면이나 `kubectl argo rollouts get rollout <앱> -n <네임스페이스>`(플러그인)로 본다. 멈추거나 되돌아가면 Argo CD 알림이 Slack으로 온다(Degraded).
 
 새 앱을 더하는 순서
-1. 틀을 `apps/<앱>/`으로 복사하고 "바꿀 곳" 주석(이름, 네임스페이스, ECR 저장소, 포트, 상태 확인 경로, 서비스 계정)을 고친다.
+1. 틀을 `apps/<앱>/`으로 복사하고 "바꿀 곳" 주석(이름, 네임스페이스, ECR 저장소, 포트, 서비스 계정)을 고친다. 상태 확인 주소는 팀 공통 규칙대로 `/readyz`(준비됨)와 `/healthz`(살아 있음)이고, 앱이 업무 포트에서 200으로 답해야 한다.
 2. `argocd/apps/<앱>.yaml`에 Application을 하나 더한다(`argocd/apps/platform.yaml`을 본뜬다).
 3. PR → 병합하면 Argo CD가 배포한다.
 
