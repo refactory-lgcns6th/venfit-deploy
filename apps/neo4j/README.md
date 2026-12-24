@@ -1,6 +1,6 @@
 # Neo4j (부품 스펙 그래프, 읽기 전용 사본 3개)
 
-작업 지시 v10(2026-12-22). 그래프의 정본은 **중앙 RDS**, 원본 Neo4j는 중앙 EC2에 있다. 고객사에는 읽기 전용 사본만 둔다.
+작업 지시 v10(2026-12-22), 목록 형식은 v11. 그래프의 정본은 **중앙 RDS**, 원본 Neo4j는 중앙 EC2에 있다. 고객사에는 읽기 전용 사본만 둔다.
 
 | 항목 | 값 |
 |---|---|
@@ -36,14 +36,14 @@
 기준 덤프는 **고객사에 처음 설치할 때 한 번** 만든다. 그 뒤로는 변경분만 보낸다(주기적으로 새 덤프를 내지 않는다. 사용자 결정 2026-12-22).
 
 1. (중앙) 중앙 Neo4j를 멈추고 덤프를 뜬다. 지금 버전이 N이면 이름은 `base-vN.dump`다.
-2. (중앙) `base_version`과 `version`이 모두 N이고 `deltas`가 빈 목록인 `manifest.json`을 만들고, 배포 묶음에 넣어 서명한다.
-3. (고객사 설치 담당) 서명과 해시를 확인한 뒤 아래 순서로 올린다. `graph-sync` 앱이 나오면 이 일도 앱이 한다.
+2. (중앙) `datasets.graph.full.version`이 N이고 `deltas`가 빈 목록인 배포 묶음 목록을 만들어 서명한다.
+3. (고객사 설치 담당) 서명과 해시를 확인한 뒤 payload를 `manifest.json`으로 저장하고 아래 순서로 올린다. `graph-sync` 앱이 나오면 이 일도 앱이 한다.
    ```
    aws s3 cp base-vN.dump         s3://<mirror 버킷>/graph/base-vN.dump
    aws s3 cp manifest.json        s3://<mirror 버킷>/graph/manifest.json
    aws s3 cp manifest.json.sha256 s3://<mirror 버킷>/graph/manifest.json.sha256
    ```
-4. 다음 변경분은 `delta-v(N+1).cypher`부터 이어진다. manifest의 `base`는 그대로 두고 `deltas`에 더한다.
+4. 다음 변경분은 `delta-v(N+1).cypher`부터 이어진다. manifest의 `full`은 그대로 두고 `deltas`에 더한다.
 
 S3의 기준 덤프와 변경분은 지우지 않는다. 볼륨이 고장 나 새로 만들어지면 여기서 처음부터 다시 채운다.
 
@@ -56,31 +56,42 @@ S3의 기준 덤프와 변경분은 지우지 않는다. 볼륨이 고장 나 �
 | `graph/manifest.json` | 아래 형식 |
 | `graph/manifest.json.sha256` | 위 파일의 sha256(64자리). graph-sync가 서명 확인 뒤 만든다 |
 
+`manifest.json`은 중앙이 서명한 **배포 묶음 목록 v2의 payload 바이트를 그대로** 저장한 것이다(작업 지시 v11, 형식 정본은 venfit-infra-central README). 다시 정렬하거나 줄이지 않는다. 이 파드는 `datasets.graph`만 본다.
+
 ```json
 {
-  "format": 1, "previous_version": 2, "version": 3, "base_version": 1,
-  "base": {"key": "graph/base-v1.dump", "sha256": "..."},
-  "deltas": [
-    {"version": 2, "key": "graph/delta-v2.cypher", "sha256": "..."},
-    {"version": 3, "key": "graph/delta-v3.cypher", "sha256": "..."}
-  ],
-  "labels": ["Part", "Spec"], "relationship_types": ["HAS_SPEC"],
-  "node_count": 10, "relationship_count": 9
+  "bundle_version": 12, "created_at": "2027-01-11T18:00:00Z", "schemas": [],
+  "datasets": {
+    "vendor": {"full": {}, "deltas": []},
+    "graph": {
+      "full": {"version": 1, "key": "graph/base-v1.dump", "sha256": "...",
+               "labels": ["Part", "Spec"], "relationship_types": ["HAS_SPEC"],
+               "node_count": 8, "relationship_count": 3},
+      "deltas": [
+        {"version": 2, "key": "graph/delta-v2.cypher", "sha256": "...", "node_count": 9, "relationship_count": 4},
+        {"version": 3, "key": "graph/delta-v3.cypher", "sha256": "...", "node_count": 9, "relationship_count": 4}
+      ]
+    },
+    "term_embedding": {"full": {}}
+  }
 }
 ```
 
-- `deltas`는 `base_version + 1`부터 `version`까지 하나도 빠지지 않아야 한다. 없으면 빈 목록.
-- 노드·관계 수는 **변경분까지 모두 적용한 뒤**의 수다.
+- 그래프 버전은 `bundle_version`이 아니라 `datasets.graph` 마지막 변경분의 `version`이다(변경분이 없으면 `full.version`).
+- `deltas`는 `full.version + 1`부터 하나도 빠지지 않고 순서대로여야 한다. 없으면 빈 목록.
+- `deltas[]`의 노드·관계 수는 **그 변경분까지 적용한 뒤**의 수다. 여러 개를 한꺼번에 넣으면 마지막 것의 수와 대조한다.
+- 적용 순서: 디스크의 버전 파일 확인 → 변경분을 순서대로 → 수 대조 → 어긋나면 표시를 지우고 다음 시도에서 기준 덤프부터.
+- `labels`·`relationship_types`는 `full`에만 있다. 변경분이 새 라벨을 쓰려면 `full`의 목록에 먼저 있어야 한다.
 
 변경분 규칙(`scripts/check-delta.pl`이 검사, 예시는 `tests/check-delta.sh`)
 - UTF-8, **한 줄에 한 문장**, `;`로 끝. `//`로 시작하는 설명 줄은 된다. 값 안의 줄바꿈은 `\n`으로 쓴다.
 - `MERGE`, `SET`, `MATCH ... DETACH DELETE`, `CREATE INDEX <이름> IF NOT EXISTS`만. 함수, `CALL`, `LOAD CSV`, `REMOVE`, `UNWIND`, 백틱, `\u` 이스케이프는 안 된다.
-- 노드에는 라벨을, 관계에는 종류를 꼭 쓴다. manifest의 `labels`·`relationship_types`에 있는 것만.
+- 노드에는 라벨을, 관계에는 종류를 꼭 쓴다. manifest `full`의 `labels`·`relationship_types`에 있는 것만.
 
 ## graph-sync가 지킬 순서 (`apps/graph-sync/`, 앱은 백엔드 팀)
 
 1. 배포 API에서 묶음을 받아 **KMS 공개 키로 서명을 확인**한다. 파일마다 해시도 본다.
-2. 새 버전이면 mirror 버킷에 **덤프·변경분 → `manifest.json` → `manifest.json.sha256`** 순서로 올린다. 이미 올린 덤프·변경분은 같은 이름으로 덮지 않는다.
+2. 그래프 새 버전이면 mirror 버킷에 **덤프·변경분 → `manifest.json` → `manifest.json.sha256`** 순서로 올린다. 이미 올린 덤프·변경분은 같은 이름으로 덮지 않는다.
 3. `GRAPH_RESTART_WINDOW`(예: `12:00-13:00`, 비우면 제한 없음) 안이면 StatefulSet `neo4j`의 `spec.template.metadata.annotations["venfit.io/graph-version"]`을 새 버전으로 patch한다. 파드가 하나씩 다시 뜬다. 시간 밖이면 다음 날 아침 노드가 켜질 때 적용된다.
 
 ## 확인

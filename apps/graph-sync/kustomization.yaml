@@ -10,6 +10,11 @@ labels:
 resources:
   - cronjob.yaml
   - rbac.yaml
+configMapGenerator:
+  - name: bundle-verify
+    envs: [config/bundle.env]
+  - name: bundle-public-key
+    files: [config/public_key.pem]
 images: # 이미지가 나오면 다이제스트를 바꾸고 cronjob.yaml의 suspend를 false로 한다
   - name: mirror
     newName: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/mirror
