@@ -4,12 +4,10 @@
 #   새 변경분이 없으면 Neo4j를 띄우지 않고 바로 끝난다.
 # 하나라도 어긋나면 실패하고 본 컨테이너는 뜨지 않는다(다른 두 파드가 옛 버전으로 계속 답한다).
 #
-# manifest.json (형식 1)
-#   {"format": 1, "previous_version": 2, "version": 3, "base_version": 1,
-#    "base":   {"key": "graph/base-v1.dump", "sha256": "..."},
-#    "deltas": [{"version": 2, "key": "graph/delta-v2.cypher", "sha256": "..."}, {"version": 3, ...}],
-#    "labels": ["Part", ...], "relationship_types": ["HAS_SPEC", ...],
-#    "node_count": 10, "relationship_count": 9}
+# manifest.json: 배포 묶음 목록 v2의 payload를 그대로 저장한 것(형식은 README.md). 그래프는 datasets.graph만 본다
+#   {"full":   {"version": 1, "key": "graph/base-v1.dump", "sha256": "...", "labels": [...], "relationship_types": [...],
+#               "node_count": 8, "relationship_count": 3},
+#    "deltas": [{"version": 2, "key": "graph/delta-v2.cypher", "sha256": "...", "node_count": 9, "relationship_count": 4}, ...]}
 set -euo pipefail
 : "${DATA_DIR:=/data}" "${GRAPH_DIR:=${DATA_DIR}/graph}" "${WORK_DIR:=/work}" "${CONF_OUT:=/conf-out}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -20,20 +18,24 @@ DONE="${DATA_DIR}/graph-version"      # 검증까지 끝난 버전(ready.sh가 �
 T0=$(date +%s)
 log() { printf '[%3ds] %s\n' "$(( $(date +%s) - T0 ))" "$*"; }
 die() { log "실패: $*"; exit 1; }
-m() { jq -er "$1" "$M"; }
+m() { jq -er ".datasets.graph | $1" "$M"; }
 
 # ---------- 1. manifest와 파일 해시, 버전 순서 ----------
-[ "$(m .format)" = "1" ] || die "모르는 manifest 형식"
-VERSION=$(m .version); BASE_VERSION=$(m .base_version)
+jq -e '.datasets.graph | (.full | type == "object") and (.deltas | type == "array")' "$M" >/dev/null || die "모르는 manifest 형식(datasets.graph의 full, deltas가 없다)"
+BASE_VERSION=$(m .full.version)
+# 목표 버전과 수는 마지막 변경분의 값, 변경분이 없으면 기준 덤프의 값
+VERSION=$(m '(.deltas[-1] // .full).version')
+NODES=$(m '(.deltas[-1] // .full).node_count'); RELS=$(m '(.deltas[-1] // .full).relationship_count')
+[[ "${BASE_VERSION} ${VERSION} ${NODES} ${RELS}" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] || die "버전이나 수가 정수가 아니다"
 check_file() { # $1 key, $2 sha256
   [[ "$1" =~ ^graph/(base-v[0-9]+\.dump|delta-v[0-9]+\.cypher)$ ]] || die "파일 이름이 정해진 꼴이 아니다: $1"
   local f="${GRAPH_DIR}/${1#graph/}"
   [ -f "$f" ] || die "파일이 없다: $1"
   [ "$(sha256sum "$f" | cut -c1-64)" = "$2" ] || die "sha256이 다르다: $1"
 }
-[ "$(m .base.key)" = "graph/base-v${BASE_VERSION}.dump" ] || die "기준 덤프 이름과 base_version이 다르다"
-check_file "$(m .base.key)" "$(m .base.sha256)"
-WANT=("$(m .base.key) $(m .base.sha256)")
+[ "$(m .full.key)" = "graph/base-v${BASE_VERSION}.dump" ] || die "기준 덤프 이름과 버전이 다르다"
+check_file "$(m .full.key)" "$(m .full.sha256)"
+WANT=("$(m .full.key) $(m .full.sha256)")
 v=$BASE_VERSION
 DELTAS=()
 while IFS=$'\t' read -r dv key sha; do
@@ -43,8 +45,7 @@ while IFS=$'\t' read -r dv key sha; do
   check_file "$key" "$sha"
   DELTAS+=("${GRAPH_DIR}/${key#graph/}"); WANT+=("${key} ${sha}")
   v=$dv
-done < <(jq -r '.deltas[]? | [.version, .key, .sha256] | @tsv' "$M")
-[ "$v" -eq "$VERSION" ] || die "마지막 변경분(${v})이 manifest 버전(${VERSION})과 다르다"
+done < <(jq -r '.datasets.graph.deltas[] | [.version, .key, .sha256] | @tsv' "$M")
 log "manifest 확인: 기준 v${BASE_VERSION} + 변경분 ${#DELTAS[@]}개 = v${VERSION}"
 
 # ---------- 2. 이어서 넣을 수 있는지: 넣은 목록이 manifest 목록의 앞부분과 똑같아야 한다 ----------
@@ -67,7 +68,7 @@ else
 fi
 
 # ---------- 3. 변경분 검사: 허용한 연산과 라벨만 ----------
-LABELS=$(m '.labels | join(",")'); TYPES=$(m '.relationship_types | join(",")')
+LABELS=$(m '.full.labels | join(",")'); TYPES=$(m '.full.relationship_types | join(",")')
 for d in "${DELTAS[@]}"; do
   perl "${HERE}/check-delta.pl" "$LABELS" "$TYPES" "$d" || die "허용하지 않는 Cypher: $(basename "$d")"
 done
@@ -143,8 +144,8 @@ q --fail-fast --file "${WORK_DIR}/verify.cypher" | tr -d '"\r' > "${WORK_DIR}/ve
 got() { sed -n "s/^$1=//p" "${WORK_DIR}/verify.out"; }
 nodes=$(got nodes); rels=$(got rels)
 [ "$(got index)" = "0" ] || die "준비되지 않은 인덱스 $(got index)개"
-[ "$nodes" = "$(jq -r .node_count "$M")" ] || die "노드 수 ${nodes}, manifest $(jq -r .node_count "$M")"
-[ "$rels" = "$(jq -r .relationship_count "$M")" ] || die "관계 수 ${rels}, manifest $(jq -r .relationship_count "$M")"
+[ "$nodes" = "$NODES" ] || die "노드 수 ${nodes}, manifest ${NODES}"
+[ "$rels" = "$RELS" ] || die "관계 수 ${rels}, manifest ${RELS}"
 while read -r x; do [ -z "$x" ] || [[ ",${LABELS}," == *",${x},"* ]] || die "스키마에 없는 라벨: ${x}"; done < <(got label)
 while read -r x; do [ -z "$x" ] || [[ ",${TYPES}," == *",${x},"* ]] || die "스키마에 없는 관계: ${x}"; done < <(got type)
 kill "$NEO_PID"; wait "$NEO_PID" || true
