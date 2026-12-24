@@ -29,3 +29,7 @@
 ## 도구 API (에이전트 전용, 8081)
 
 업무 API(8080)와 **포트를 나눠** 띄운다. 8081에는 에이전트 파드만 들어온다(네트워크 정책 `backend-tools-from-agent`). 업무 API를 8081에, 도구 API를 8080에 함께 열지 않는다. 같은 포트면 정책으로 나눌 수 없다. 부른 쪽을 확인하는 방법은 [`apps/agent/README.md`](../agent/README.md)에 있다.
+
+## 에이전트를 부를 때
+
+`AGENT_API_URL`(`http://agent.venfit-agent.svc`)로 부르고 `AGENT_API_TOKEN_FILE`의 토큰을 `Authorization: Bearer`로 붙인다. 토큰은 10분마다 바뀌므로 **부를 때마다 파일을 다시 읽는다.** 사용자 토큰은 넘기지 않는다. 에이전트가 확인하는 방법은 [`apps/agent/README.md`](../agent/README.md)에 있다.

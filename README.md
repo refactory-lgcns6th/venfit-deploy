@@ -38,7 +38,7 @@
 
 ## 처음 연결하는 순서 (인프라 apply 뒤, 사람이 실행)
 
-1. `platform/overlays/customer-a/service-accounts.yaml`과 `observability/elastic/setup-job.yaml`(스냅샷 버킷 이름), `apps/neo4j/kustomization.yaml`·`apps/graph-sync/`(mirror 버킷 이름)의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다.
+1. `platform/overlays/customer-a/service-accounts.yaml`과 `observability/elastic/setup-job.yaml`(스냅샷 버킷 이름), `apps/neo4j/kustomization.yaml`·`apps/graph-sync/`(mirror 버킷 이름)의 `ACCOUNT_ID`를 고객사 AWS 계정 ID로 바꿔 PR로 올린다. 값은 `terraform output irsa_role_arns`, `secret_reader_role_arns`에서 확인한다. `apps/agent/rollout.yaml`의 `CLUSTER_OIDC_ID`도 바꾼다([방법](apps/agent/README.md)).
 2. 이 레포는 공개라 Argo CD에 따로 접근을 등록하지 않아도 읽을 수 있다.
 3. `kubectl apply -n argocd -f argocd/root.yaml`
 4. 그래프의 첫 묶음(그 시점의 중앙 그래프 덤프)을 mirror 버킷 `graph/`에 올린다. 순서는 [apps/neo4j/README.md](apps/neo4j/README.md) "처음 설치할 때". 올리기 전에는 Neo4j 파드가 `Init`에서 기다린다.
