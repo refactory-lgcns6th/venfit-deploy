@@ -1,0 +1,150 @@
+# 백엔드 카나리 배포(_template-canary를 복사). 로그인에 필요한 환경 변수, 비밀 값, 사설 CA는 README.md에 설명이 있다.
+# Argo Rollouts(argocd/apps/argo-rollouts.yaml)가 이 Rollout을 맡는다.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: backend
+spec:
+  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트·ERP 어댑터)
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    # 카나리(배포 계획서: 웹·백엔드). 트래픽 라우터가 없어 비율은 파드 수로 맞춘다(2개면 50% = 새 파드 1개).
+    # 단계와 판정 수치는 1월 초 팀이 정한다. 아래는 자리값이다.
+    canary:
+      steps:
+        - setWeight: 50
+        - pause: {duration: 5m} # 자리값
+      # 새 파드가 뜬 뒤(1단계부터) 오류율을 계속 본다. 기준을 넘으면 자동으로 되돌린다
+      analysis:
+        templates:
+          - templateName: error-rate
+        startingStep: 1
+        args:
+          - name: query
+            # 바꿀 곳: 최근 2분 이 앱 로그의 5xx 비율을 숫자 하나로 돌려주는 ES SQL. 자리값이다.
+            # 필드 이름(상태 코드 status 등)은 앱 로그 형식에 따라 앱 팀이 정한다(Fluent Bit은 라벨의 점을 _로 바꾼다).
+            # 이름은 큰따옴표 대신 백틱으로 감싼다(JSON 본문에 그대로 들어가도 깨지지 않게). 요청이 없으면 0으로 나누지 않게 NULLIF를 쓴다. 결과가 null이면 판정 오류로 센다
+            value: >-
+              SELECT CAST(SUM(CASE WHEN status >= 500 THEN 1 ELSE 0 END) AS DOUBLE) / NULLIF(COUNT(*), 0)
+              FROM `logs-venfit-k8s`
+              WHERE kubernetes.namespace_name = 'venfit-app' AND kubernetes.container_name = 'backend'
+              AND `@timestamp` > NOW() - INTERVAL 2 MINUTES
+          - name: max-error-ratio
+            value: "0.05" # 자리값: 1월 초 팀이 정한다
+  # kustomize는 Rollout(CRD)의 selector·파드 라벨에 공통 라벨을 붙이지 않는다. 그래서 여기 직접 적는다(PDB·분산이 이 라벨로 고른다)
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+        app.kubernetes.io/part-of: venfit
+        # Jenkins(cicd)가 이 라벨이 있는 노드를 피한다. 업무 파드에 꼭 단다
+        venfit.io/tier: business
+    spec:
+      priorityClassName: venfit-business
+      serviceAccountName: backend # AWS 권한(IRSA)
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      # 영역마다, 노드마다 나눈다. 아침(08:50)에 노드가 한꺼번에 뜨고 Spot이 한 영역에서 모자랄 수 있어
+      # 막지는 않는다(ScheduleAnyway). 영역이 몰리면 kubectl rollout restart로 다시 나눈다
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: backend
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: backend
+      initContainers:
+        # Java 기본 인증서에 사설 CA를 더한다. 기본 인증서를 남겨야 AWS 같은 공인 주소도 계속 믿는다.
+        # 인증서가 자리값이면 여기서 멈춘다(README "사설 CA 넣기"). changeit은 Java 기본 비밀번호로 비밀 값이 아니다
+        - name: truststore
+          image: public.ecr.aws/docker/library/eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              keytool -importkeystore -noprompt -srckeystore "$JAVA_HOME/lib/security/cacerts" -srcstorepass changeit \
+                -destkeystore /truststore/cacerts -deststoretype PKCS12 -deststorepass changeit >/dev/null 2>&1
+              keytool -importcert -noprompt -alias venfit-demo-ca -file /demo-ca/venfit-demo-ca.crt \
+                -keystore /truststore/cacerts -storepass changeit
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: truststore, mountPath: /truststore}
+            - {name: demo-ca, mountPath: /demo-ca, readOnly: true}
+      containers:
+        - name: app
+          image: backend
+          ports:
+            - name: http
+              containerPort: 8080 # 업무 API
+          env:
+            - name: TZ
+              value: Asia/Seoul
+            # 로그인: 시연 Keycloak(다른 고객사는 그 회사 IdP). 발급자 값은 토큰의 iss와 글자까지 같아야 한다
+            - name: OIDC_ISSUER
+              value: https://keycloak.demo.internal:8443/realms/venfit-demo
+            - name: OIDC_CLIENT_ID
+              value: venfit-backend
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: backend-oidc, key: client_secret}
+            # 사람 없이 도는 조회 작업(client credentials)
+            - name: SVC_ERP_VDF_READ_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: backend-oidc, key: svc_erp_vdf_read_client_secret}
+            - name: SVC_ERP_DODAM_READ_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: backend-oidc, key: svc_erp_dodam_read_client_secret}
+            # truststore 초기화 컨테이너가 만든 파일: Java 기본 인증서 + venfit-demo-ca
+            - name: JAVA_TOOL_OPTIONS
+              value: -Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit
+          # 비밀 값은 ExternalSecret이 만든 Secret에서 읽는다(README "비밀 값 가져오기")
+          # envFrom:
+          #   - secretRef: {name: central}
+          readinessProbe:
+            httpGet: {path: /health, port: http} # 바꿀 곳
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          # 노드는 t3.large(2 vCPU, 8GiB) 6대. 요청 합이 노드를 넘으면 뜨지 않는다. 실제 사용량을 보고 고친다
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: truststore
+              mountPath: /truststore
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: truststore
+          emptyDir: {sizeLimit: 5Mi}
+        - name: demo-ca
+          configMap: {name: venfit-demo-ca}

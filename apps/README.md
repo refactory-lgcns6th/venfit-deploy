@@ -4,7 +4,7 @@
 
 | 폴더 | 네임스페이스 | 서비스 계정 | 우선순위 |
 |---|---|---|---|
-| `backend/` | `venfit-app` | `backend` | `venfit-business` |
+| [`backend/`](backend/) | `venfit-app` | `backend`. 로그인 설정만 있고 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | `frontend/` | `venfit-app` | (AWS 권한 없음) | `venfit-business` |
 | `event-handler/`, `scheduler/` | `venfit-app` | `event-handler`, `scheduler` | `venfit-business` |
 | `mirror/` | `venfit-app` | `mirror` | `venfit-business` |

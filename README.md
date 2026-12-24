@@ -28,7 +28,7 @@
 |---|---|
 | 네임스페이스 | `venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`, `observability` (+ 인프라가 만드는 `cicd`, `argocd`) |
 | 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 Valkey 비밀번호와 `agent-db`만, `argocd`는 있음) |
-| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neo4j-auth`(Neo4j 계정)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/agent-db`(에이전트 체크포인트 전용 DB 계정, `venfit-agent`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
+| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neo4j-auth`(Neo4j 계정)·`/backend-oidc`(백엔드 로그인 클라이언트)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/agent-db`(에이전트 체크포인트 전용 DB 계정, `venfit-agent`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
 | IRSA 역할 | `venfit-customer-a-<backend, mirror, graph-sync, graph-loader, agent, es-snapshot, grafana, secret-reader-<app, erp, agent, crawl, observability, argocd>>` |
 | 우선순위 | `venfit-business`(업무 파드), `venfit-platform`(운영 도구) |
 | 디스크 | StorageClass `gp3` |
@@ -52,6 +52,7 @@
 |---|---|---|
 | `venfit-app` | `venfit-customer-a/central` | `central` |
 | `venfit-app` | `venfit-customer-a/neo4j-auth` | `neo4j-auth`(키 `username`, `password`) |
+| `venfit-app` | `venfit-customer-a/backend-oidc` | `backend-oidc`(키 `client_secret`, `svc_erp_vdf_read_client_secret`, `svc_erp_dodam_read_client_secret`) |
 | `venfit-agent` | `venfit-customer-a/agent-db` | `agent-db`(키 `username`, `password`, `host`, `port`, `dbname`, `schema`) |
 | `venfit-erp` | `venfit-customer-a/erp` | `erp` |
 | `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
