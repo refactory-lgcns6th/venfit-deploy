@@ -33,3 +33,13 @@
 ## 에이전트를 부를 때
 
 `AGENT_API_URL`(`http://agent.venfit-agent.svc`)로 부르고 `AGENT_API_TOKEN_FILE`의 토큰을 `Authorization: Bearer`로 붙인다. 토큰은 10분마다 바뀌므로 **부를 때마다 파일을 다시 읽는다.** 사용자 토큰은 넘기지 않는다. 에이전트가 확인하는 방법은 [`apps/agent/README.md`](../agent/README.md)에 있다.
+
+## 임베딩 (Bedrock Titan V2)
+
+품목 표현을 검색할 때 백엔드가 검색어를 임베딩한다. 백엔드 역할은 임베딩 모델만 부를 수 있고 LLM은 부를 수 없다(venfit-infra-customer `irsa.tf`).
+
+- 모델: `terraform output bedrock_embedding_model` 값을 `modelId`로 쓴다.
+- `InvokeModel`만 쓴다. `Converse`와 스트리밍은 안 된다.
+- 요청에 `"dimensions": 1024`를 꼭 적는다.
+- 중앙이 만든 정의 임베딩과 모델이나 차원이 다르면 검색하지 않고 `422 EMBEDDING_MODEL_MISMATCH`로 답한다.
+- **확인 필요**: 모델과 차원을 넣을 환경 변수 이름. 백엔드와 정한 뒤 `rollout.yaml`에 더한다.

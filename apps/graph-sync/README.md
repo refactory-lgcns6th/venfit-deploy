@@ -21,9 +21,29 @@
 
 ## 순서
 
-1. `GET /manifest` → `{payload, signature: {alg, key_id, value}}`. `alg`와 `key_id`가 설정값과 같은지 보고, base64를 푼 payload 바이트 **그대로** 서명을 확인한다. 틀리면 아무것도 바꾸지 않는다.
-2. 데이터셋마다 저장해 둔 버전보다 새것만 `GET /files?key=`로 받고 `sha256`을 확인한다. 주소는 300초 동안만 쓸 수 있어 파일마다 받기 직전에 부른다.
-3. `vendor`: 새로 시작하면 `vendor/full-vN.tar`, 아니면 `vendor/delta-vN.tar`를 순서대로(`<표>.upsert.parquet`, `<표>.delete.parquet`). `term_embedding`: 모델과 차원이 같을 때만 통째로 바꾼다.
-4. `graph`: 파일과 payload를 mirror 버킷에 올리고 Neo4j를 하나씩 다시 띄운다. 순서와 형식은 [`apps/neo4j/README.md`](../neo4j/README.md).
+배포 묶음 처리와 동의 통지는 **서로 독립**이다. 묶음 처리가 실패해도 동의 통지는 보낸다.
 
 밖으로 나가는 곳은 **중앙 배포 API 하나**다(파일은 그 API가 준 S3 서명 주소로 받는다). 네트워크 정책은 이름으로 막지 못해 HTTPS(443)까지만 좁힌다.
+
+### 배포 묶음
+
+1. `GET /manifest` → `{payload, signature: {alg, key_id, value}}`. `alg`와 `key_id`가 설정값과 같은지 보고, base64를 푼 payload 바이트 **그대로** 서명을 확인한다. 틀리면 아무것도 바꾸지 않는다.
+2. 저장해 둔 데이터셋 버전과 비교해 새것만 `GET /files?key=`로 받고 `sha256`을 확인한다. 변경분(`deltas`)이 비어 있어도 `full.version`이 더 높으면 받는다. 주소는 300초 동안만 쓸 수 있어 파일마다 받기 직전에 부른다.
+3. `vendor`(18개 표): 새로 시작하면 `vendor/full-vN.tar`, 아니면 `vendor/delta-vN.tar`를 순서대로(`<표>.upsert.parquet`, `<표>.delete.parquet`). `term_embedding`: 변경분 없이 `full`만 온다. 모델과 차원이 같을 때만 통째로 바꾼다.
+4. `graph`: 파일과 payload를 mirror 버킷에 올리고 Neo4j를 하나씩 다시 띄운다. 순서와 형식은 [`apps/neo4j/README.md`](../neo4j/README.md).
+5. 저장소마다 **데이터셋 버전**(다음에 무엇을 받을지 비교)과 **묶음 버전**(`bundle_version`, 화면 표시)을 둘 다 기록한다.
+
+대량 삭제를 막는 검사를 넣을 때는 `supply_summary`의 정상 철회까지 막지 않게 한다. 동의한 고객사가 3곳 미만이 되면 중앙이 다음 변경분에서 그 행을 지운다.
+
+### 동의 통지와 신호
+
+형식은 `venfit-central`의 `contracts/distribution-api.md`를 따른다.
+
+1. 동의·철회가 바뀌면 버전 순서대로 `POST /signals/consent`를 보낸다. **202를 받은 뒤에만** 완료로 적는다.
+2. 실패하면 **같은 `request_id`와 같은 본문**으로 다시 보낸다. 409는 같은 `request_id`로 다른 내용이 이미 있다는 뜻이라 다시 보내도 풀리지 않는다.
+3. 통지가 모두 끝났고 현재 동의 상태일 때만 `POST /signals`를 보낸다.
+
+### 확인 필요
+
+- 동의 통지와 신호를 graph-sync와 mirror 가운데 어느 작업이 맡을지
+- 대량 삭제를 막는 기준
