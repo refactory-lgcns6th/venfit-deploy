@@ -139,7 +139,7 @@ spec:
 # ---------- 3. 네임스페이스별 ----------
 ---
 # 웹·백엔드: 내부 ALB(VPC 안 주소)에서 앱 포트 8080만 받는다. 파드 주소도 VPC 대역이라 포트를 열어 두면 다른 네임스페이스 파드가 도구 API(8081)에 닿는다.
-# 다른 업무 네임스페이스, RDS(5432), AWS API·중앙 배포 API(443)로 나간다.
+# 다른 업무 네임스페이스, RDS(5432), AWS API(Bedrock 임베딩 포함)·중앙 배포 API(443)로 나간다.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: app-traffic, namespace: venfit-app}
