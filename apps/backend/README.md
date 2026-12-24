@@ -1,0 +1,27 @@
+# 백엔드
+
+아직 배포되지 않는다(Argo CD Application 없음). 로그인 쪽 설정만 먼저 정했다(작업 지시 v11). 이미지가 나오면 `kustomization.yaml`의 다이제스트를 넣고 `argocd/apps/backend.yaml`을 더한다.
+
+## 로그인: Keycloak에 직접 연결
+
+백엔드만 `https://keycloak.demo.internal:8443` 하나로 나간다(네트워크 정책 `backend-to-keycloak`). ERP와 메일은 지금처럼 ERP 어댑터만 지난다.
+
+| 환경 변수 | 값 |
+|---|---|
+| `OIDC_ISSUER` | `https://keycloak.demo.internal:8443/realms/venfit-demo` |
+| `OIDC_CLIENT_ID` | `venfit-backend` |
+| `OIDC_CLIENT_SECRET`, `SVC_ERP_VDF_READ_CLIENT_SECRET`, `SVC_ERP_DODAM_READ_CLIENT_SECRET` | ExternalSecret `backend-oidc` ← `venfit-customer-a/backend-oidc` |
+| `JAVA_TOOL_OPTIONS` | 사설 CA를 더한 트러스트스토어. 앱 코드는 바꾸지 않아도 된다 |
+
+- 이름 `keycloak.demo.internal`은 CoreDNS가 풀어 준다. EKS 애드온 설정값이라 venfit-infra-customer `eks.tf`(`coredns_corefile`)에 있다. 여기서 `coredns` ConfigMap을 고치면 애드온 업데이트 때 기본값으로 돌아가므로 고치지 않는다.
+- 로그인·토큰 교환 규칙(scope, 역할)은 realm 설명 `demo/keycloak/README.md`에 있다.
+
+## 사설 CA 넣기
+
+`venfit-demo-ca.crt`는 지금 자리값이다. 이대로 배포하면 초기화 컨테이너 `truststore`가 실패한다.
+
+1. venfit-infra-customer에서 `make precheck-demo-tls ENV=edu`를 돌린다.
+2. 나온 `precheck-results/edu/venfit-demo-ca.crt`(**공개 인증서**)로 이 폴더의 `venfit-demo-ca.crt`를 바꿔 PR로 올린다. 개인 키는 커밋하지 않는다.
+3. 이미 떠 있는 파드에는 자동으로 들어가지 않는다: `kubectl argo rollouts restart backend -n venfit-app`
+
+실제 고객사 IdP가 공인 인증서를 쓰면 초기화 컨테이너, ConfigMap, `JAVA_TOOL_OPTIONS`를 뺀다.
