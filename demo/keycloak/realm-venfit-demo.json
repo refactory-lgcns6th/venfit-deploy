@@ -1,0 +1,480 @@
+{
+  "realm": "venfit-demo",
+  "displayName": "시연 고객사 로그인",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      {
+        "name": "default-roles-venfit-demo",
+        "description": "모든 사용자: 계정 화면",
+        "composite": true,
+        "composites": {
+          "client": {
+            "account": [
+              "view-profile",
+              "manage-account"
+            ]
+          }
+        }
+      },
+      {
+        "name": "purchase-requester",
+        "description": "구매 요청자"
+      },
+      {
+        "name": "buyer",
+        "description": "구매 담당자"
+      },
+      {
+        "name": "venfit-admin",
+        "description": "관리자"
+      }
+    ],
+    "client": {
+      "account": [
+        {
+          "name": "view-profile",
+          "description": "내 정보 보기"
+        },
+        {
+          "name": "manage-account",
+          "description": "내 정보·비밀번호 바꾸기"
+        }
+      ]
+    }
+  },
+  "defaultRole": {
+    "name": "default-roles-venfit-demo"
+  },
+  "clientScopes": [
+    {
+      "name": "basic",
+      "description": "sub, auth_time",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "auth_time",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "config": {
+            "user.session.note": "AUTH_TIME",
+            "claim.name": "auth_time",
+            "jsonType.label": "long",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "roles",
+      "description": "역할(realm_access.roles)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "client roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "config": {
+            "claim.name": "resource_access.${client_id}.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "erp-vdf",
+      "description": "erp-vdf 전용 토큰(aud)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "aud-erp-vdf",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "erp-vdf",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "erp-dodam",
+      "description": "erp-dodam 전용 토큰(aud)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "aud-erp-dodam",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "erp-dodam",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "erp.write",
+      "description": "ERP 등록·견적요청·메일 생성. 구매 요청자·구매 담당자만",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    }
+  ],
+  "defaultDefaultClientScopes": [
+    "basic",
+    "roles"
+  ],
+  "defaultOptionalClientScopes": [],
+  "scopeMappings": [
+    {
+      "clientScope": "erp.write",
+      "roles": [
+        "purchase-requester",
+        "buyer"
+      ]
+    },
+    {
+      "client": "venfit-backend",
+      "roles": [
+        "purchase-requester",
+        "buyer",
+        "venfit-admin"
+      ]
+    }
+  ],
+  "clientScopeMappings": {
+    "account": [
+      {
+        "client": "account-console",
+        "roles": [
+          "view-profile",
+          "manage-account"
+        ]
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "account",
+      "name": "계정 화면 API",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "account-console",
+      "name": "계정 화면",
+      "enabled": true,
+      "publicClient": true,
+      "rootUrl": "${authBaseUrl}",
+      "baseUrl": "/realms/venfit-demo/account/",
+      "redirectUris": [
+        "/realms/venfit-demo/account/*"
+      ],
+      "webOrigins": [],
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "audience resolve",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-resolve-mapper",
+          "config": {}
+        }
+      ]
+    },
+    {
+      "clientId": "venfit-backend",
+      "name": "벤핏 백엔드",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${VENFIT_BACKEND_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "https://localhost:8000/*",
+        "https://venfit.demo.internal/*",
+        "http://localhost:3000/*",
+        "http://localhost:8080/*"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "standard.token.exchange.enabled": "true",
+        "post.logout.redirect.uris": "+"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": [
+        "erp-vdf",
+        "erp-dodam",
+        "erp.write"
+      ],
+      "protocolMappers": [
+        {
+          "name": "empNo",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "empNo",
+            "claim.name": "empNo",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "erp-vdf",
+      "name": "erp-vdf (토큰을 받기만 하는 ERP)",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "erp-dodam",
+      "name": "erp-dodam (토큰을 받기만 하는 ERP)",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "svc-erp-vdf-read",
+      "name": "자동 업무: erp-vdf 조회",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${SVC_ERP_VDF_READ_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "erp-vdf"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "empNo",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "empNo",
+            "claim.name": "empNo",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "svc-erp-dodam-read",
+      "name": "자동 업무: erp-dodam 조회",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${SVC_ERP_DODAM_READ_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "erp-dodam"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "empNo",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "empNo",
+            "claim.name": "empNo",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "requester",
+      "enabled": true,
+      "lastName": "시연",
+      "firstName": "요청자",
+      "attributes": {
+        "empNo": [
+          "E1001"
+        ]
+      },
+      "realmRoles": [
+        "default-roles-venfit-demo",
+        "purchase-requester"
+      ]
+    },
+    {
+      "username": "buyer",
+      "enabled": true,
+      "lastName": "시연",
+      "firstName": "담당자",
+      "attributes": {
+        "empNo": [
+          "E2001"
+        ]
+      },
+      "realmRoles": [
+        "default-roles-venfit-demo",
+        "buyer"
+      ]
+    },
+    {
+      "username": "venfit-admin",
+      "enabled": true,
+      "lastName": "시연",
+      "firstName": "관리자",
+      "attributes": {
+        "empNo": [
+          "E0001"
+        ]
+      },
+      "realmRoles": [
+        "default-roles-venfit-demo",
+        "venfit-admin"
+      ]
+    },
+    {
+      "username": "service-account-svc-erp-vdf-read",
+      "enabled": true,
+      "serviceAccountClientId": "svc-erp-vdf-read",
+      "attributes": {
+        "empNo": [
+          "VENFIT_COMM"
+        ]
+      }
+    },
+    {
+      "username": "service-account-svc-erp-dodam-read",
+      "enabled": true,
+      "serviceAccountClientId": "svc-erp-dodam-read",
+      "attributes": {
+        "empNo": [
+          "E0900"
+        ]
+      }
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false,\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}}},{\"name\":\"email\",\"displayName\":\"${email}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false,\"validations\":{\"email\":{},\"length\":{\"max\":255}}},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false,\"validations\":{\"length\":{\"max\":255}}},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false,\"validations\":{\"length\":{\"max\":255}}},{\"name\":\"empNo\",\"displayName\":\"사번\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false,\"validations\":{\"length\":{\"max\":32},\"pattern\":{\"pattern\":\"^[A-Z0-9_]+$\",\"error-message\":\"사번 형식이 아닙니다\"}}}]}"
+          ]
+        }
+      }
+    ]
+  }
+}

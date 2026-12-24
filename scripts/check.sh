@@ -6,6 +6,7 @@
 #   4) 평문 Secret이 없는지 (비밀 값은 ExternalSecret으로만)
 #   5) 업무 파드 규칙(scripts/check_rules.py, PyYAML 필요): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지
 #   6) Neo4j 이미지가 versions.env와 같은지  7) 그래프 변경분 검사기 시험(apps/neo4j/tests)
+#   8) 시연 Keycloak realm에 비밀 값이 없고 로그인 규칙이 그대로인지(scripts/check_realm.py)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -59,5 +60,8 @@ if [ "$got" = "$want" ]; then echo "ok  $want"; else echo "다르다: $got (vers
 
 echo "== 7. 그래프 변경분 검사기(check-delta.pl)"
 if command -v perl >/dev/null; then bash apps/neo4j/tests/check-delta.sh || fail=1; else echo "perl이 없어 건너뜀"; fi
+
+echo "== 8. 시연 Keycloak realm"
+"$PY" scripts/check_realm.py || fail=1
 
 exit $fail
