@@ -19,6 +19,7 @@
 | `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`) |
 | `versions.env` | 여러 곳이 같이 쓰는 이미지 버전. Neo4j Community **5.26.35**(다이제스트 고정). 중앙 EC2와 로컬도 같은 값을 쓴다 |
 | `local/` | 노트북용 Neo4j compose(쓰기 가능). 사용법은 [local/README.md](local/README.md) |
+| `demo/keycloak/` | 시연 Keycloak realm `venfit-demo`(비밀 값 없음). 시연 EC2와 노트북이 같은 파일을 가져온다. [설명](demo/keycloak/README.md) |
 | `apps/` | 앱별 배포 설정. 공통 틀은 `apps/_template/`(일반), `_template-canary/`(웹·백엔드), `_template-bluegreen/`(에이전트), 규칙은 [apps/README.md](apps/README.md) |
 
 ## 인프라와 맞춰야 하는 이름 (venfit-infra-customer 기준)
@@ -109,6 +110,7 @@ PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌
 5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지. 규칙은 [apps/README.md](apps/README.md)
 6. Neo4j 이미지가 `versions.env`와 같은지
 7. 그래프 변경분 검사기 시험(`apps/neo4j/tests/check-delta.sh`)
+8. 시연 Keycloak realm에 비밀 값이 없고 로그인 규칙이 그대로인지(`scripts/check_realm.py`)
 
 로컬에서는 kustomize, kubeconform, PyYAML을 설치한 뒤 `scripts/check.sh`를 돌린다. 렌더만 볼 때는:
 

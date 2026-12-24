@@ -16,3 +16,11 @@ docker compose --env-file versions.env --env-file local/.env -f local/compose.ya
   ```
   perl apps/neo4j/scripts/check-delta.pl "Part,Spec" "HAS_SPEC" delta-v2.cypher
   ```
+
+## 로그인(Keycloak)
+
+시연 서버와 같은 realm 파일([`demo/keycloak/`](../demo/keycloak/README.md))을 노트북에서 띄운다.
+
+1. `local/.env`의 `KC_ADMIN_PASSWORD`와 클라이언트 비밀 값 3개를 채운다(`openssl rand -hex 24`).
+2. `docker compose --env-file local/.env -f local/keycloak.compose.yaml up -d --wait`
+3. 발급자는 `http://localhost:8180/realms/venfit-demo`다(시연은 `https://keycloak.demo.internal:8443/realms/venfit-demo`). 사용자 비밀번호를 정하는 명령은 realm README에 있다.
