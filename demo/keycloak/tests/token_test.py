@@ -75,6 +75,11 @@ def claims(tok):
     return {k: c.get(k) for k in ("iss", "aud", "azp", "scope", "empNo", "realm_access", "resource_access", "email", "name") if k in c}
 
 
+def aud(c):
+    a = c.get("aud") or []
+    return {a} if isinstance(a, str) else set(a)
+
+
 def mark(name, ok, detail=""):
     global fails
     fails += not ok
@@ -115,7 +120,13 @@ def main():
 
     adm = admin()
     pw = {}
-    for u in ("requester", "buyer", "venfit-admin"):
+    # 운영 담당자는 시연 사용자에 없어 시험하는 동안만 만든다
+    op = "precheck-operator"
+    call(f"{ADMIN}/users", body={"username": op, "enabled": True, "firstName": "시험", "lastName": "운영", "attributes": {"empNo": ["E9999"]}}, token=adm)
+    op_id = json.loads(call(f"{ADMIN}/users?username={op}&exact=true", token=adm)[1])[0]["id"]
+    role = json.loads(call(f"{ADMIN}/roles/OPERATOR", token=adm)[1])
+    call(f"{ADMIN}/users/{op_id}/role-mappings/realm", body=[role], token=adm)
+    for u in ("requester", "buyer", "venfit-admin", op):
         uid = json.loads(call(f"{ADMIN}/users?username={u}&exact=true", token=adm)[1])[0]["id"]
         pw[u] = secrets.token_urlsafe(18)
         call(f"{ADMIN}/users/{uid}/reset-password", body={"type": "password", "value": pw[u], "temporary": False}, token=adm, method="PUT")
@@ -126,18 +137,22 @@ def main():
         if audience:
             f["audience"] = audience
         st, body, _ = call(f"{REALM}/protocol/openid-connect/token", form=f)
-        return st, claims(json.loads(body)["access_token"]) if st == 200 else body
+        if st != 200:
+            return st, body
+        r = json.loads(body)
+        return st, {**claims(r["access_token"]), "response_scope": r.get("scope", "")}
 
     tok = {u: login(u, pw[u], secret=bs) for u in pw}
     c = claims(tok["requester"])
-    mark("LOGIN", c.get("empNo") == "E1001" and not c.get("aud") and "erp.write" not in c["scope"], json.dumps(c, ensure_ascii=False))
+    mark("LOGIN", c.get("empNo") == "E1001" and not {"erp-vdf", "erp-dodam"} & aud(c) and "erp" not in c["scope"], json.dumps(c, ensure_ascii=False))
     for erp in ("erp-vdf", "erp-dodam"):
-        st, c = exchange(tok["requester"], erp)
-        mark(f"EXCHANGE_{erp}", st == 200 and c["aud"] == erp and c.get("empNo") == "E1001" and "erp.write" not in c["scope"], json.dumps(c, ensure_ascii=False))
-    for u, want in (("requester", True), ("buyer", True), ("venfit-admin", False)):
-        st, c = exchange(tok[u], "erp-vdf erp.write")
-        got = st == 200 and "erp.write" in c["scope"].split()
-        mark(f"ERP_WRITE_{u}", got == want, f"{st} erp.write {'있음' if got else '없음'}")
+        st, c = exchange(tok["requester"], f"{erp}-aud")
+        mark(f"EXCHANGE_{erp}", st == 200 and aud(c) == {erp} and c.get("empNo") == "E1001" and "erp.write" not in c["scope"], json.dumps(c, ensure_ascii=False))
+    for u, want in (("requester", True), ("buyer", True), ("venfit-admin", False), (op, False)):
+        st, c = exchange(tok[u], "erp-vdf-aud erp.write")
+        got = [st == 200 and "erp.write" in c[k].split() for k in ("scope", "response_scope")]
+        mark(f"ERP_WRITE_{u}", st == 200 and got == [want, want], f"{st} 토큰 scope '{c['scope']}', 응답 scope '{c['response_scope']}'" if st == 200 else c)
+    call(f"{ADMIN}/users/{op_id}", token=admin(), method="DELETE")
 
     # Account Console에서 본인이 empNo를 바꾸려 하면 거부된다
     acc = login("requester", pw["requester"], "account-console", redirect=f"{REALM}/account/")
@@ -156,7 +171,7 @@ def main():
         c = claims(json.loads(body)["access_token"]) if st == 200 else {}
         st2, body2, _ = call(f"{REALM}/protocol/openid-connect/token", form={**f, "scope": "erp.write"})
         refused = st2 != 200 or "erp.write" not in claims(json.loads(body2)["access_token"]).get("scope", "").split()
-        mark(f"SERVICE_{cid}", c.get("aud") == erp and c.get("empNo") == emp and refused, f"{json.dumps(c, ensure_ascii=False)} erp.write 요청 {st2}")
+        mark(f"SERVICE_{cid}", aud(c) == {erp} and c.get("empNo") == emp and refused and not c.get("realm_access"), f"{json.dumps(c, ensure_ascii=False)} erp.write 요청 {st2}")
     return 1 if fails else 0
 
 

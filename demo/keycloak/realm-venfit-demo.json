@@ -26,16 +26,20 @@
         }
       },
       {
-        "name": "purchase-requester",
+        "name": "REQUESTER",
         "description": "구매 요청자"
       },
       {
-        "name": "buyer",
+        "name": "BUYER",
         "description": "구매 담당자"
       },
       {
-        "name": "venfit-admin",
+        "name": "ADMIN",
         "description": "관리자"
+      },
+      {
+        "name": "OPERATOR",
+        "description": "운영 담당자"
       }
     ],
     "client": {
@@ -125,8 +129,8 @@
       ]
     },
     {
-      "name": "erp-vdf",
-      "description": "erp-vdf 전용 토큰(aud)",
+      "name": "erp-vdf-aud",
+      "description": "토큰의 aud를 erp-vdf로 한다",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "true",
@@ -147,8 +151,8 @@
       ]
     },
     {
-      "name": "erp-dodam",
-      "description": "erp-dodam 전용 토큰(aud)",
+      "name": "erp-dodam-aud",
+      "description": "토큰의 aud를 erp-dodam로 한다",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "true",
@@ -187,16 +191,17 @@
     {
       "clientScope": "erp.write",
       "roles": [
-        "purchase-requester",
-        "buyer"
+        "REQUESTER",
+        "BUYER"
       ]
     },
     {
       "client": "venfit-backend",
       "roles": [
-        "purchase-requester",
-        "buyer",
-        "venfit-admin"
+        "REQUESTER",
+        "BUYER",
+        "ADMIN",
+        "OPERATOR"
       ]
     }
   ],
@@ -282,8 +287,8 @@
         "roles"
       ],
       "optionalClientScopes": [
-        "erp-vdf",
-        "erp-dodam",
+        "erp-vdf-aud",
+        "erp-dodam-aud",
         "erp.write"
       ],
       "protocolMappers": [
@@ -343,11 +348,19 @@
       "serviceAccountsEnabled": true,
       "fullScopeAllowed": false,
       "defaultClientScopes": [
-        "basic",
-        "erp-vdf"
+        "erp-vdf-aud"
       ],
       "optionalClientScopes": [],
       "protocolMappers": [
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
         {
           "name": "empNo",
           "protocol": "openid-connect",
@@ -376,11 +389,19 @@
       "serviceAccountsEnabled": true,
       "fullScopeAllowed": false,
       "defaultClientScopes": [
-        "basic",
-        "erp-dodam"
+        "erp-dodam-aud"
       ],
       "optionalClientScopes": [],
       "protocolMappers": [
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
         {
           "name": "empNo",
           "protocol": "openid-connect",
@@ -411,7 +432,7 @@
       },
       "realmRoles": [
         "default-roles-venfit-demo",
-        "purchase-requester"
+        "REQUESTER"
       ]
     },
     {
@@ -426,7 +447,7 @@
       },
       "realmRoles": [
         "default-roles-venfit-demo",
-        "buyer"
+        "BUYER"
       ]
     },
     {
@@ -441,7 +462,7 @@
       },
       "realmRoles": [
         "default-roles-venfit-demo",
-        "venfit-admin"
+        "ADMIN"
       ]
     },
     {

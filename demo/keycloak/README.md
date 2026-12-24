@@ -13,21 +13,23 @@
 
 | 클라이언트 | 쓰는 곳 | 설정 |
 |---|---|---|
-| `venfit-backend` | 사람 로그인, 토큰 교환 | 인가 코드 + PKCE(S256), 표준 토큰 교환 켬, 비밀번호 직접 로그인 끔 |
-| `erp-vdf`, `erp-dodam` | ERP(토큰을 받아 확인만 함) | 로그인 흐름 모두 끔 |
-| `svc-erp-vdf-read`, `svc-erp-dodam-read` | 사람 없이 도는 조회 작업 | client credentials만. `empNo`는 `VENFIT_COMM`, `E0900` |
+| `venfit-backend` | 사람 로그인, 토큰 교환 | 인가 코드 + PKCE(S256), 표준 토큰 교환 켬, 비밀번호 직접 로그인 끔, Full scope allowed 끔(아래 역할 4개만 연결) |
+| `erp-vdf`, `erp-dodam` | ERP(토큰을 받아 확인만 함) | 로그인 흐름 모두 끔. **클라이언트 역할을 만들지 않는다**(만들면 로그인 토큰의 `aud`에 이 이름이 들어갈 수 있다) |
+| `svc-erp-vdf-read`, `svc-erp-dodam-read` | 사람 없이 도는 조회 작업 | client credentials만, 역할 없음. `empNo`는 `VENFIT_COMM`, `E0900`. 기본 scope는 `erp-vdf-aud`(또는 `erp-dodam-aud`) 하나 |
 | `account`, `account-console` | 내 정보 화면 | Keycloak 기본 클라이언트. 직접 정한 scope가 있으면 기본 scope가 붙지 않아 여기 적는다 |
 
 ## scope와 역할
 
 | scope | 뜻 | 누가 |
 |---|---|---|
-| `erp-vdf`, `erp-dodam` | 토큰의 `aud`를 그 ERP로 한다 | `venfit-backend`가 요청할 때만(Optional) |
-| `erp.write` | 등록·견적요청·메일 생성 | `venfit-backend`가 요청할 때만. **구매 요청자·구매 담당자 역할만** 받는다 |
+| `erp-vdf-aud`, `erp-dodam-aud` | 토큰의 `aud`를 `erp-vdf`, `erp-dodam`으로 한다(액세스 토큰만) | `venfit-backend`가 요청할 때만(Optional) |
+| `erp.write` | 등록·견적요청·메일 생성 | `venfit-backend`가 요청할 때만. **`REQUESTER`·`BUYER` 역할만** 받는다 |
 
+- 역할(realm role): `REQUESTER`(구매 요청자), `BUYER`(구매 담당자), `ADMIN`(관리자), `OPERATOR`(운영 담당자). 뒤의 두 이름은 백엔드와 맞춰야 한다.
+- 로그인 토큰의 `aud`에는 ERP 이름이 없다. ERP에는 교환한 토큰만 보낸다.
 - 조회는 `aud`만 보고, 등록·견적요청·메일 생성은 `aud`와 `erp.write`를 함께 본다. `erp.read`는 없다.
-- 관리자가 `erp.write`를 요청하면 토큰은 나오지만 `scope`에 `erp.write`가 빠진다. **ERP와 백엔드는 요청한 값이 아니라 토큰에 든 `scope`를 본다.**
-- 모든 클라이언트는 `sub`를 담는 기본 scope `basic`을 쓴다. `empNo`는 액세스 토큰에 들어간다.
+- 관리자·운영 담당자가 `erp.write`를 요청하면 토큰은 나오지만 `scope`에 `erp.write`가 빠진다. **ERP와 백엔드는 요청한 값이 아니라 토큰에 든 `scope`를 본다.**
+- `empNo`는 액세스 토큰에 들어간다.
 - `empNo`는 본인과 관리자가 볼 수 있고 관리자만 고친다. realm에 정하지 않은 속성은 받지 않는다.
 
 토큰 교환 요청(백엔드 → Keycloak):
@@ -36,7 +38,7 @@
 POST /realms/venfit-demo/protocol/openid-connect/token
 grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 subject_token=<사용자 액세스 토큰>  subject_token_type=urn:ietf:params:oauth:token-type:access_token
-scope=erp-vdf erp.write            (조회면 erp-vdf만)
+scope=erp-vdf-aud erp.write        (조회면 erp-vdf-aud만)
 client_id=venfit-backend  client_secret=...
 ```
 
@@ -44,9 +46,9 @@ client_id=venfit-backend  client_secret=...
 
 | 사용자 | 역할 | `empNo` |
 |---|---|---|
-| `requester` | 구매 요청자 `purchase-requester` | `E1001` |
-| `buyer` | 구매 담당자 `buyer` | `E2001` |
-| `venfit-admin` | 관리자 `venfit-admin` | `E0001` |
+| `requester` | 구매 요청자 `REQUESTER` | `E1001` |
+| `buyer` | 구매 담당자 `BUYER` | `E2001` |
+| `venfit-admin` | 관리자 `ADMIN` | `E0001` |
 
 사번은 도담 시연 데이터(venfit-mock-erp `dodam/master/seed.sql`)에 있는 값이다. 비밀번호는 파일에 없다. 띄운 뒤 정한다(시연 EC2에서는 `sudo`를 붙이고 compose 파일은 `/opt/venfit-demo/keycloak/compose.yaml`):
 
