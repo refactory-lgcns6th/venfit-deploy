@@ -45,7 +45,7 @@ spec:
         venfit.io/tier: business
     spec:
       priorityClassName: venfit-business
-      serviceAccountName: backend # AWS 권한(IRSA)
+      serviceAccountName: backend # AWS 권한(IRSA), TokenReview(platform/overlays/customer-a/token-review.yaml)
       terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
@@ -95,7 +95,9 @@ spec:
           image: backend
           ports:
             - name: http
-              containerPort: 8080 # 업무 API
+              containerPort: 8080 # 업무 API(웹·ALB)
+            - name: tools
+              containerPort: 8081 # 도구 API(에이전트만, 네트워크 정책 backend-tools-from-agent)
           env:
             - name: TZ
               value: Asia/Seoul

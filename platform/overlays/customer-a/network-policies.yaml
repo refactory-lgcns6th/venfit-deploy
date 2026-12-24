@@ -11,7 +11,7 @@
 #
 # 통신 그림
 #   내부 ALB(VPC 안) → venfit-app → venfit-agent / venfit-erp / venfit-crawl
-#   venfit-agent → venfit-app(백엔드 도구 API), Bedrock(443), 에이전트 파드만 Aurora(5432, 체크포인트)
+#   venfit-agent → venfit-app(백엔드 도구 API 8081, 에이전트 파드만), Bedrock(443), 에이전트 파드만 Aurora(5432, 체크포인트)
 #   venfit-erp → 온프레미스(ERP·메일)
 #   백엔드 파드 → 온프레미스 IdP(Keycloak 8443, 로그인·토큰 교환)
 #   업무 네임스페이스 → observability(추적·로그)
@@ -47,11 +47,28 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: allow-dns-and-same-namespace, namespace: venfit-app}
 spec:
-  podSelector: # Neo4j 파드는 뺀다. 정책은 더해지기만 해서 여기 들어가면 apps/neo4j의 제한이 소용없다
-    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [neo4j]}]
+  podSelector: # Neo4j·백엔드 파드는 뺀다. 정책은 더해지기만 해서 여기 들어가면 apps/neo4j와 backend-same-namespace의 제한이 소용없다
+    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [neo4j, backend]}]
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{podSelector: {}}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+# 백엔드: 위와 같지만 같은 네임스페이스에서도 업무 API(8080)만 받는다. 도구 API(8081)는 에이전트만(backend-tools-from-agent)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: backend-same-namespace, namespace: venfit-app}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: backend}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+      ports: [{protocol: TCP, port: 8080}]
   egress:
     - to: [{podSelector: {}}]
     - to:
@@ -121,7 +138,8 @@ spec:
 
 # ---------- 3. 네임스페이스별 ----------
 ---
-# 웹·백엔드: 내부 ALB(VPC 안 주소)에서 받는다. 다른 업무 네임스페이스, RDS(5432), AWS API·중앙 배포 API(443)로 나간다.
+# 웹·백엔드: 내부 ALB(VPC 안 주소)에서 앱 포트 8080만 받는다. 파드 주소도 VPC 대역이라 포트를 열어 두면 다른 네임스페이스 파드가 도구 API(8081)에 닿는다.
+# 다른 업무 네임스페이스, RDS(5432), AWS API·중앙 배포 API(443)로 나간다.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: app-traffic, namespace: venfit-app}
@@ -131,6 +149,7 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{ipBlock: {cidr: 10.30.0.0/16}}]
+      ports: [{protocol: TCP, port: 8080}]
   egress:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-agent}}
@@ -141,6 +160,20 @@ spec:
       ports: [{protocol: TCP, port: 5432}]
     - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
       ports: [{protocol: TCP, port: 443}]
+---
+# 에이전트 → 백엔드 도구 API(8081). 이 포트에 들어오는 길은 이것 하나다. app-traffic에 더해진다.
+# 백엔드는 여기에 더해 TokenReview로 부른 쪽이 venfit-agent:agent인지 확인한다(apps/agent/README.md)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: backend-tools-from-agent, namespace: venfit-app}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: backend}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: venfit-agent}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: agent}}
+      ports: [{protocol: TCP, port: 8081}]
 ---
 # 백엔드 → IdP(시연 Keycloak): 로그인 코드와 토큰 교환, 공개 키 받기. app-traffic에 더해진다.
 # 이름은 keycloak.demo.internal(CoreDNS, venfit-infra-customer eks.tf). 주소는 demo_onprem.tf의 demo_onprem_ip, 포트는 keycloak_port와 같다.

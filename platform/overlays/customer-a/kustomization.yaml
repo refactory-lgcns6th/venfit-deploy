@@ -6,3 +6,4 @@ resources:
   - service-accounts.yaml
   - external-secrets.yaml
   - network-policies.yaml
+  - token-review.yaml

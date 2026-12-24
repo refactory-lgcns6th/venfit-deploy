@@ -11,7 +11,7 @@
 | [`graph-sync/`](graph-sync/) | `venfit-app` | `graph-sync`(mirror 버킷 `graph/`, Neo4j 다시 띄우기). 이미지가 나올 때까지 멈춤 | `venfit-business` |
 | [`neo4j/`](neo4j/) | `venfit-app` | `graph-loader`(mirror 버킷 `graph/` 읽기), 계정은 ExternalSecret `neo4j-auth` | `venfit-business` |
 | `erp-adapter/` | `venfit-erp` | (AWS 권한 없음) | `venfit-business` |
-| `agent/` | `venfit-agent` | `agent` | `venfit-business` |
+| [`agent/`](agent/) | `venfit-agent` | `agent`. 도구 API 토큰 설정만 있고 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | [`valkey/`](valkey/) | `venfit-agent` | (AWS 권한 없음, 비밀번호는 ExternalSecret `valkey`) | `venfit-business` |
 | `crawler/` | `venfit-crawl` | (AWS 권한 없음) | `venfit-business` |
 | `observability/` | `observability` | `elasticsearch`, `grafana` | `venfit-platform` |
