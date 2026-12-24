@@ -78,6 +78,14 @@ spec:
               value: http://backend.venfit-app.svc:8081
             - name: TOOL_API_TOKEN_FILE # 10분짜리. kubelet이 바꾸므로 부를 때마다 파일을 다시 읽는다
               value: /var/run/secrets/venfit/token
+            # 백엔드가 부를 때(R-01~R-03) 받은 토큰을 클러스터 공개 키로 확인한다(README "백엔드가 부를 때"). 비밀 값이 아니다
+            - name: CALLER_TOKEN_ISSUER
+              # 바꿀 곳: kubectl get --raw /.well-known/openid-configuration 의 issuer
+              value: https://oidc.eks.ap-northeast-2.amazonaws.com/id/CLUSTER_OIDC_ID
+            - name: CALLER_TOKEN_AUDIENCE
+              value: venfit-agent
+            - name: CALLER_ALLOWED_SUBJECT
+              value: system:serviceaccount:venfit-app:backend
           # 비밀 값은 ExternalSecret이 만든 Secret에서 읽는다(README "비밀 값 가져오기")
           # envFrom:
           #   - secretRef: {name: central}

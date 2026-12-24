@@ -116,6 +116,11 @@ spec:
             - name: SVC_ERP_DODAM_READ_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: {name: backend-oidc, key: svc_erp_dodam_read_client_secret}
+            # 에이전트 호출(R-01~R-03). 토큰은 10분짜리. kubelet이 바꾸므로 부를 때마다 파일을 다시 읽는다
+            - name: AGENT_API_URL
+              value: http://agent.venfit-agent.svc
+            - name: AGENT_API_TOKEN_FILE
+              value: /var/run/secrets/venfit-agent/token
             # truststore 초기화 컨테이너가 만든 파일: Java 기본 인증서 + venfit-demo-ca
             - name: JAVA_TOOL_OPTIONS
               value: -Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit
@@ -144,6 +149,9 @@ spec:
             - name: truststore
               mountPath: /truststore
               readOnly: true
+            - name: agent-api-token
+              mountPath: /var/run/secrets/venfit-agent
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
@@ -151,3 +159,11 @@ spec:
           emptyDir: {sizeLimit: 5Mi}
         - name: demo-ca
           configMap: {name: venfit-demo-ca}
+        # 에이전트에만 통하는 서비스 계정 토큰(audience가 달라 쿠버네티스 API에는 쓸 수 없다)
+        - name: agent-api-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: venfit-agent
+                  expirationSeconds: 600
+                  path: token
