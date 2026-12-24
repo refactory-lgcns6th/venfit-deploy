@@ -1,0 +1,22 @@
+# 에이전트(Python, LangGraph) 배포 설정. 도구 API를 부를 때 쓰는 토큰이 먼저 정해져 있다(작업 지시 v11). 설명은 README.md.
+# 아직 Argo CD Application이 없어 배포되지 않는다. 이미지가 나오면 다이제스트를 넣고 argocd/apps/agent.yaml을 더한다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: venfit-agent
+labels:
+  - pairs:
+      app.kubernetes.io/name: agent
+      app.kubernetes.io/part-of: venfit
+    includeSelectors: true
+    includeTemplates: true
+resources:
+  - rollout.yaml
+  - analysis-template.yaml
+  - service.yaml
+  - pdb.yaml
+images:
+  # 배포는 다이제스트로만 한다(태그는 쓰지 않는다). Jenkins 푸시 파드가 받은 다이제스트를 digest 줄에 쓴다.
+  # 아래 0으로 채운 값은 자리 표시다. 첫 빌드 뒤 실제 값으로 바꾼다.
+  - name: agent
+    newName: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/agent
+    digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"

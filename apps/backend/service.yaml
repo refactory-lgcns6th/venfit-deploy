@@ -7,3 +7,6 @@ spec:
     - name: http
       port: 80
       targetPort: http
+    - name: tools # 에이전트 전용 도구 API
+      port: 8081
+      targetPort: tools

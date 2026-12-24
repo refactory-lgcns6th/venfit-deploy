@@ -1,0 +1,115 @@
+# 에이전트 블루/그린 배포(_template-bluegreen을 복사). 도구 API 호출 확인은 README.md에 설명이 있다.
+# Argo Rollouts(argocd/apps/argo-rollouts.yaml)가 이 Rollout을 맡는다.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: agent
+spec:
+  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트·ERP 어댑터)
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    # 블루/그린(배포 계획서: 에이전트). 새 판(그린)을 미리보기 서비스로 띄우고, 평가 세트 Job이 통과해야 전환한다.
+    # 통과 못 하면 전환하지 않고 지금 판(블루)이 그대로 서비스한다.
+    blueGreen:
+      activeService: agent
+      previewService: agent-preview
+      autoPromotionEnabled: true # 평가를 통과하면 바로 전환
+      scaleDownDelaySeconds: 300 # 전환 뒤 5분 동안 이전 판을 남겨 바로 되돌릴 수 있게
+      prePromotionAnalysis:
+        templates:
+          - templateName: eval-set
+        args:
+          - name: preview-url
+            value: http://agent-preview
+          - name: eval-image
+            # 바꿀 곳: 평가 세트 실행 이미지(에이전트 레포가 만든다). 다이제스트로 적는다
+            value: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  # kustomize는 Rollout(CRD)의 selector·파드 라벨에 공통 라벨을 붙이지 않는다. 그래서 여기 직접 적는다(PDB·분산이 이 라벨로 고른다)
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent
+        app.kubernetes.io/part-of: venfit
+        # Jenkins(cicd)가 이 라벨이 있는 노드를 피한다. 업무 파드에 꼭 단다
+        venfit.io/tier: business
+    spec:
+      priorityClassName: venfit-business
+      serviceAccountName: agent # Bedrock(IRSA). 백엔드가 이 이름으로 부른 쪽을 확인한다
+      # 쿠버네티스 API용 토큰은 넣지 않는다. IRSA 토큰은 EKS가 따로 넣어 주므로 Bedrock 호출은 그대로 된다
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      # 영역마다, 노드마다 나눈다. 아침(08:50)에 노드가 한꺼번에 뜨고 Spot이 한 영역에서 모자랄 수 있어
+      # 막지는 않는다(ScheduleAnyway). 영역이 몰리면 kubectl rollout restart로 다시 나눈다
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent
+      containers:
+        - name: app
+          image: agent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: TZ
+              value: Asia/Seoul
+            # EKS는 Bedrock만 쓴다. 모델은 terraform output bedrock_app_profile_arns의 ARN(이미지가 나오면 더한다)
+            - name: LLM_PROVIDER
+              value: bedrock
+            - name: TOOL_API_URL
+              value: http://backend.venfit-app.svc:8081
+            - name: TOOL_API_TOKEN_FILE # 10분짜리. kubelet이 바꾸므로 부를 때마다 파일을 다시 읽는다
+              value: /var/run/secrets/venfit/token
+          # 비밀 값은 ExternalSecret이 만든 Secret에서 읽는다(README "비밀 값 가져오기")
+          # envFrom:
+          #   - secretRef: {name: central}
+          readinessProbe:
+            httpGet: {path: /health, port: http} # 바꿀 곳
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          # 노드는 t3.large(2 vCPU, 8GiB) 6대. 요청 합이 노드를 넘으면 뜨지 않는다. 실제 사용량을 보고 고친다
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: tool-api-token
+              mountPath: /var/run/secrets/venfit
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        # 백엔드 도구 API에만 통하는 서비스 계정 토큰(audience가 달라 쿠버네티스 API에는 쓸 수 없다)
+        - name: tool-api-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: venfit-backend-tools
+                  expirationSeconds: 600
+                  path: token

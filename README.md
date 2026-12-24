@@ -70,8 +70,8 @@
 | 네임스페이스 | 받는 곳 | 나가는 곳 |
 |---|---|---|
 | 공통 | 같은 네임스페이스 | 같은 네임스페이스, DNS |
-| `venfit-app` | 내부 ALB(VPC 안 주소) | agent·erp·crawl·observability, RDS 5432, 바깥 443(온프레미스·메타데이터 제외) |
-| `venfit-app`의 백엔드 파드(라벨 `app.kubernetes.io/name: backend`) | 위와 같음 | 위에 더해 **IdP(Keycloak) 10.40.0.10의 8443만** |
+| `venfit-app` | 내부 ALB(VPC 안 주소)에서 8080만 | agent·erp·crawl·observability, RDS 5432, 바깥 443(온프레미스·메타데이터 제외) |
+| `venfit-app`의 백엔드 파드(라벨 `app.kubernetes.io/name: backend`) | 업무 API 8080은 위와 같음. **도구 API 8081은 `venfit-agent`의 에이전트 파드(라벨 `app.kubernetes.io/name: agent`)만** | 위에 더해 **IdP(Keycloak) 10.40.0.10의 8443만** |
 | `venfit-app`의 Neo4j 파드 | 라벨 `venfit.io/graph-query: "true"` 파드만, 7687만 | DNS, 바깥 443(S3·STS) |
 | `venfit-agent` | `venfit-app` | `venfit-app`(도구 API), observability, 바깥 443(Bedrock). 라벨 `app.kubernetes.io/name: agent` 파드만 DB 서브넷 5432(체크포인트) |
 | `venfit-erp` | `venfit-app` | **온프레미스 10.40.0.0/16**, observability |
@@ -88,7 +88,7 @@
 |---|---|---|
 | `elastic` | 이 레포 `observability/elastic/` (ECK 3.6.0이 관리, 오퍼레이터는 인프라) | Elasticsearch 9.6.0 3노드(영역마다 1, 2Gi, gp3 20Gi, nori) + Kibana. 운영 로그 데이터 스트림 `logs-venfit-*` 30일, 매일 스냅샷 S3 `es-snapshots`(IRSA `es-snapshot`, 30일). 업체 검색 인덱스(2단계)도 여기 |
 | `grafana` | grafana 15.1.0 (grafana-community) | 화면. Elasticsearch(로그), CloudWatch(IRSA `grafana`). 관리자는 `grafana-admin` 비밀 값 |
-| `fluent-bit` | fluent-bit 0.59.0 (fluent) | 노드마다 컨테이너 로그를 Elasticsearch(`logs-venfit-k8s`)로 보낸다 |
+| `fluent-bit` | fluent-bit 0.59.0 (fluent) | 노드마다 컨테이너 로그를 Elasticsearch(`logs-venfit-k8s`)로 보낸다. 보내기 전에 `Authorization`·`Cookie`와 토큰·client secret 값을 `***`로 가린다(시험 `scripts/test_log_mask.sh`) |
 | `falco` | falco 9.2.2 (falcosecurity) | 실행 중 위협 탐지(modern eBPF). 결과는 로그로 Elasticsearch에 |
 | `trivy-operator` | trivy-operator 0.39.0 (aquasecurity) | 이미지 취약점·설정·권한 점검. 결과는 쿠버네티스 자원 |
 

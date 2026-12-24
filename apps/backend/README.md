@@ -25,3 +25,7 @@
 3. 이미 떠 있는 파드에는 자동으로 들어가지 않는다: `kubectl argo rollouts restart backend -n venfit-app`
 
 실제 고객사 IdP가 공인 인증서를 쓰면 초기화 컨테이너, ConfigMap, `JAVA_TOOL_OPTIONS`를 뺀다.
+
+## 도구 API (에이전트 전용, 8081)
+
+업무 API(8080)와 **포트를 나눠** 띄운다. 8081에는 에이전트 파드만 들어온다(네트워크 정책 `backend-tools-from-agent`). 업무 API를 8081에, 도구 API를 8080에 함께 열지 않는다. 같은 포트면 정책으로 나눌 수 없다. 부른 쪽을 확인하는 방법은 [`apps/agent/README.md`](../agent/README.md)에 있다.

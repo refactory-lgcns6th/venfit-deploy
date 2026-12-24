@@ -29,6 +29,56 @@ spec:
             secret: {secretName: venfit-logs-es-http-certs-public} # ECK가 만든 ES 인증서의 CA
         extraVolumeMounts:
           - {name: es-ca, mountPath: /es-ca, readOnly: true}
+        luaScripts:
+          mask.lua: |
+            -- 토큰과 비밀 값을 로그에 남기기 전에 ***로 가린다(작업 지시 v11).
+            -- 1) JSON 로그: 이름이 아래 목록인 필드의 값을 통째로 바꾼다(대소문자, -와 _ 구분 없음, 안쪽 필드와 목록까지)
+            -- 2) 글로 된 로그: "Authorization: ...", "access_token=...", "client_secret":"..." 꼴과 Bearer 뒤의 값을 바꾼다
+            local MASK = "***"
+            local KEYS = {}
+            for _, k in ipairs({"authorization", "proxyauthorization", "cookie", "setcookie", "accesstoken",
+                                "refreshtoken", "idtoken", "subjecttoken", "clientsecret"}) do KEYS[k] = true end
+            local function norm(k) return (string.lower(k):gsub("[-_]", "")) end
+
+            -- 줄 끝까지가 값인 헤더
+            local HEADERS = {"[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]", "[Cc][Oo][Oo][Kk][Ii][Ee]"}
+            local FIELDS = {"access[_-]?[Tt]oken", "refresh[_-]?[Tt]oken", "id[_-]?[Tt]oken", "subject[_-]?[Tt]oken", "client[_-]?[Ss]ecret"}
+
+            local function mask_text(s)
+              local out = s
+              for _, h in ipairs(HEADERS) do
+                -- "Authorization": "값" 과 \\"Authorization\\": \\"값\\" (글 안에 든 JSON)
+                out = out:gsub("(" .. h .. '\\?["\']?%s*[:=]%s*%[?\\?["\'])[^"\'\\]*', "%1" .. MASK)
+                -- Authorization: 값 (따옴표·쉼표·대괄호 앞까지)
+                out = out:gsub("(" .. h .. '%s*[:=]%s*)([^%s"\'\\%[][^"\'\\%],\r\n]*)', "%1" .. MASK)
+              end
+              for _, f in ipairs(FIELDS) do
+                out = out:gsub("(" .. f .. '\\?["\']?%s*[:=]%s*\\?["\']?)([^%s"\'\\&,;}%]]+)', "%1" .. MASK)
+              end
+              out = out:gsub("([Bb][Ee][Aa][Rr][Ee][Rr]%s+)[%w%-%._~%+/=]+", "%1" .. MASK)
+              return out
+            end
+
+            local function walk(t, depth)
+              local changed = false
+              if depth > 8 then return false end
+              for k, v in pairs(t) do
+                if type(k) == "string" and KEYS[norm(k)] then
+                  if v ~= MASK then t[k] = MASK; changed = true end
+                elseif type(v) == "table" then
+                  if not (depth == 0 and k == "kubernetes") and walk(v, depth + 1) then changed = true end
+                elseif type(v) == "string" then
+                  local m = mask_text(v)
+                  if m ~= v then t[k] = m; changed = true end
+                end
+              end
+              return changed
+            end
+
+            function mask_secrets(tag, timestamp, record)
+              if walk(record, 0) then return 2, timestamp, record end
+              return 0, timestamp, record
+            end
         config:
           inputs: |
             [INPUT]
@@ -46,6 +96,11 @@ spec:
                 Keep_Log Off
                 K8S-Logging.Parser On
                 K8S-Logging.Exclude On
+            [FILTER]
+                Name lua
+                Match kube.*
+                script /fluent-bit/scripts/mask.lua
+                call mask_secrets
           outputs: |
             [OUTPUT]
                 Name es
