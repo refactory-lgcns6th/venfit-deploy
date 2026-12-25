@@ -101,6 +101,10 @@ spec:
           env:
             - name: TZ
               value: Asia/Seoul
+            # 업무 API(8080)를 쓸 수 있는 사내망 대역(쉼표로 구분). venfit-infra-customer의 onprem_cidr와 같은 값.
+            # 도구 API(8081)와 /readyz, /healthz에는 적용하지 않는다(README "접속 허용 대역")
+            - name: ALLOWED_CLIENT_CIDRS
+              value: 10.40.0.0/16
             # 로그인: 시연 Keycloak(다른 고객사는 그 회사 IdP). 발급자 값은 토큰의 iss와 글자까지 같아야 한다
             - name: OIDC_ISSUER
               value: https://keycloak.demo.internal:8443/realms/venfit-demo

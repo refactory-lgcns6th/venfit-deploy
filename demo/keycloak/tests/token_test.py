@@ -126,7 +126,7 @@ def main():
     op_id = json.loads(call(f"{ADMIN}/users?username={op}&exact=true", token=adm)[1])[0]["id"]
     role = json.loads(call(f"{ADMIN}/roles/OPERATOR", token=adm)[1])
     call(f"{ADMIN}/users/{op_id}/role-mappings/realm", body=[role], token=adm)
-    for u in ("requester", "buyer", "venfit-admin", op):
+    for u in ("requester", "buyer", "venfit-admin", "vdf-requester", "vdf-buyer", op):
         uid = json.loads(call(f"{ADMIN}/users?username={u}&exact=true", token=adm)[1])[0]["id"]
         pw[u] = secrets.token_urlsafe(18)
         call(f"{ADMIN}/users/{uid}/reset-password", body={"type": "password", "value": pw[u], "temporary": False}, token=adm, method="PUT")
@@ -152,6 +152,9 @@ def main():
         st, c = exchange(tok[u], "erp-vdf-aud erp.write")
         got = [st == 200 and "erp.write" in c[k].split() for k in ("scope", "response_scope")]
         mark(f"ERP_WRITE_{u}", st == 200 and got == [want, want], f"{st} 토큰 scope '{c['scope']}', 응답 scope '{c['response_scope']}'" if st == 200 else c)
+    for u, emp in (("vdf-requester", "M20101"), ("vdf-buyer", "P20101")):
+        st, c = exchange(tok[u], "erp-vdf-aud erp.write")
+        mark(f"VDF_USER_{u}", st == 200 and aud(c) == {"erp-vdf"} and c.get("empNo") == emp and "erp.write" in c["scope"].split(), json.dumps(c, ensure_ascii=False))
     call(f"{ADMIN}/users/{op_id}", token=admin(), method="DELETE")
 
     # Account Console에서 본인이 empNo를 바꾸려 하면 거부된다
