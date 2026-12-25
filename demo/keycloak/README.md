@@ -44,13 +44,15 @@ client_id=venfit-backend  client_secret=...
 
 ## 시연 사용자
 
-| 사용자 | 역할 | `empNo` |
-|---|---|---|
-| `requester` | 구매 요청자 `REQUESTER` | `E1001` |
-| `buyer` | 구매 담당자 `BUYER` | `E2001` |
-| `venfit-admin` | 관리자 `ADMIN` | `E0001` |
+| 사용자 | ERP | 역할 | `empNo` |
+|---|---|---|---|
+| `requester` | 도담 | 구매 요청자 `REQUESTER` | `E1001` |
+| `buyer` | 도담 | 구매 담당자 `BUYER` | `E2001` |
+| `venfit-admin` | 도담 | 관리자 `ADMIN` | `E0001` |
+| `vdf-requester` | VDF | 구매 요청자 `REQUESTER` | `M20101` |
+| `vdf-buyer` | VDF | 구매 담당자 `BUYER` | `P20101` |
 
-사번은 도담 시연 데이터(venfit-mock-erp `dodam/master/seed.sql`)에 있는 값이다. 비밀번호는 파일에 없다. 띄운 뒤 정한다(시연 EC2에서는 `sudo`를 붙이고 compose 파일은 `/opt/venfit-demo/keycloak/compose.yaml`):
+사번은 두 ERP의 시연 데이터(venfit-mock-erp `mock_companies/`의 `dodam/master/seed.sql`, `vdf/master/seed.sql`)에 있는 값이다. 한 ERP의 사번은 다른 ERP에 없으므로 시험할 ERP에 맞는 사용자로 로그인한다. 비밀번호는 파일에 없다. 띄운 뒤 정한다(시연 EC2에서는 `sudo`를 붙이고 compose 파일은 `/opt/venfit-demo/keycloak/compose.yaml`):
 
 ```
 docker compose --env-file local/.env -f local/keycloak.compose.yaml exec keycloak bash

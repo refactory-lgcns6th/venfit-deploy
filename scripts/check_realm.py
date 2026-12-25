@@ -44,6 +44,10 @@ need(set(b["optionalClientScopes"]) == {"erp-vdf-aud", "erp-dodam-aud", "erp.wri
 need(not {"erp-vdf-aud", "erp-dodam-aud", "erp.write"} & set(b["defaultClientScopes"]), "ERP scope를 Default로 두지 않는다")
 need("erp.read" not in scopes, "erp.read는 만들지 않는다")
 users = {u["username"]: u for u in r["users"]}
+for name, emp, role in (("requester", "E1001", "REQUESTER"), ("buyer", "E2001", "BUYER"), ("venfit-admin", "E0001", "ADMIN"),
+                        ("vdf-requester", "M20101", "REQUESTER"), ("vdf-buyer", "P20101", "BUYER")):
+    u = users.get(name, {})
+    need(u.get("attributes", {}).get("empNo") == [emp] and set(u.get("realmRoles", [])) == {"default-roles-venfit-demo", role}, f"{name}: 사번과 역할")
 for erp, emp in (("erp-vdf", "VENFIT_COMM"), ("erp-dodam", "E0900")):
     need(not any(flows[erp]), f"{erp}: 흐름을 모두 끈다")
     m = scopes[f"{erp}-aud"]["protocolMappers"]

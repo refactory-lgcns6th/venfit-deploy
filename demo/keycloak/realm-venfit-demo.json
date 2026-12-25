@@ -451,6 +451,36 @@
       ]
     },
     {
+      "username": "vdf-requester",
+      "enabled": true,
+      "lastName": "시연",
+      "firstName": "VDF 요청자",
+      "attributes": {
+        "empNo": [
+          "M20101"
+        ]
+      },
+      "realmRoles": [
+        "default-roles-venfit-demo",
+        "REQUESTER"
+      ]
+    },
+    {
+      "username": "vdf-buyer",
+      "enabled": true,
+      "lastName": "시연",
+      "firstName": "VDF 담당자",
+      "attributes": {
+        "empNo": [
+          "P20101"
+        ]
+      },
+      "realmRoles": [
+        "default-roles-venfit-demo",
+        "BUYER"
+      ]
+    },
+    {
       "username": "venfit-admin",
       "enabled": true,
       "lastName": "시연",
