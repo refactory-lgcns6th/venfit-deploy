@@ -10,7 +10,7 @@
 | `mirror/` | `venfit-app` | `mirror` | `venfit-business` |
 | [`graph-sync/`](graph-sync/) | `venfit-app` | `graph-sync`(mirror 버킷 `graph/`, Neo4j 다시 띄우기). 이미지가 나올 때까지 멈춤 | `venfit-business` |
 | [`neo4j/`](neo4j/) | `venfit-app` | `graph-loader`(mirror 버킷 `graph/` 읽기), 계정은 ExternalSecret `neo4j-auth` | `venfit-business` |
-| `erp-adapter/` | `venfit-erp` | (AWS 권한 없음) | `venfit-business` |
+| [`erp-adapter/`](erp-adapter/) | `venfit-erp` | (AWS 권한 없음). 1개만 띄움. 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | [`agent/`](agent/) | `venfit-agent` | `agent`. 도구 API 토큰 설정만 있고 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | [`valkey/`](valkey/) | `venfit-agent` | (AWS 권한 없음, 비밀번호는 ExternalSecret `valkey`) | `venfit-business` |
 | `crawler/` | `venfit-crawl` | (AWS 권한 없음) | `venfit-business` |
@@ -46,7 +46,7 @@
 | 6 | Anthropic API 키 환경 변수 금지, `LLM_PROVIDER`는 `bedrock`만 | EKS는 Bedrock만 쓴다. 키는 노트북 `.env`에만 |
 | 7 | 이미지는 다이제스트(`@sha256:`)로만 | 같은 이름에 다른 이미지가 올라가도 모르고 배포되는 일을 막는다. 게이트를 통과해 올린 바로 그 이미지만 배포 |
 
-- 웹·백엔드·에이전트·ERP 어댑터는 2개 이상 돌린다. Valkey·동기화·크롤러처럼 하나만 돌리는 것은 4·5번이 빠진다.
+- 웹·백엔드·에이전트는 2개 이상 돌린다. ERP 어댑터·Valkey·동기화·크롤러처럼 하나만 돌리는 것은 4·5번이 빠진다. ERP 어댑터는 메일이 두 번 나갈 수 있어 늘리지 않는다([`erp-adapter/`](erp-adapter/)).
 - 노드는 평일 18:00에 0대가 되고 08:50에 다시 뜬다. 앱은 다시 떠도 상태를 잃지 않게 만든다(상태는 RDS·S3에).
 - 1/12~1/15는 Spot이라 노드가 예고 2분 뒤 내려갈 수 있다. 상태 확인(readinessProbe)과 종료 처리(SIGTERM)를 넣는다.
 - 이미지는 ECR `<계정>.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/<앱>@sha256:<다이제스트>`. Jenkins 푸시 파드가 ECR에 올리고 받은 다이제스트를 `kustomization.yaml`의 `images[].digest`에 쓴다(빌드 흐름은 venfit-infra-customer `docs/ci-build.md`).

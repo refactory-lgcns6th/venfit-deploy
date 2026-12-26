@@ -34,6 +34,17 @@
 - 백엔드에 바로 붙는 상대는 내부 ALB다. 실제 사용자 주소는 ALB가 붙인 `X-Forwarded-For`로 본다. 이 헤더는 VPC 대역(`10.30.0.0/16`)에서 온 요청일 때만 믿는다.
 - 포트 포워딩으로 접속한 팀원은 시연 EC2 주소(`10.40.0.10`)로 보이므로 허용된다.
 
+## ERP 어댑터를 부를 때
+
+| 환경 변수 | 값 | 뜻 |
+|---|---|---|
+| `ERP_ADAPTER_URL` | `http://erp-adapter.venfit-erp.svc` | ERP 조회·전송과 메일은 이 주소로만 부른다 |
+| `ERP_TYPE` | `VDF` | 연동할 ERP 하나. 어댑터의 `ERP_TYPE`과 항상 함께 바꾼다 |
+| `MAIL_INTERNAL_DOMAINS` | `vdf.example` | 견적 메일을 보내지 않을 사내 도메인(쉼표로 구분). 도담은 비우면 백엔드가 뜨지 않는다 |
+| `RFQ_DEFAULT_REPLY_DAYS` | `7` | 업체를 고를 때 넣는 기본 회신 기한(일) |
+
+이름은 venfit-backend PR #15(아직 병합 전) 기준이다. ERP를 바꾸는 방법은 [`apps/erp-adapter/README.md`](../erp-adapter/README.md)에 있다.
+
 ## 도구 API (에이전트 전용, 8081)
 
 업무 API(8080)와 **포트를 나눠** 띄운다. 8081에는 에이전트 파드만 들어온다(네트워크 정책 `backend-tools-from-agent`). 업무 API를 8081에, 도구 API를 8080에 함께 열지 않는다. 같은 포트면 정책으로 나눌 수 없다. 부른 쪽을 확인하는 방법은 [`apps/agent/README.md`](../agent/README.md)에 있다.

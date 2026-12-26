@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: erp-adapter
+spec:
+  # 늘리지 않는다. 도담 메일의 중복 방지가 프로세스 안에서만 동작해, 2개가 함께 뜨면 같은 메일이 두 번 나갈 수 있다(README "1개만 띄우기")
+  replicas: 1
+  strategy:
+    type: Recreate # 새 판을 올릴 때도 옛 파드를 먼저 내려 2개가 겹치지 않게 한다
+  revisionHistoryLimit: 3
+  template:
+    metadata:
+      labels:
+        # Jenkins(cicd)가 이 라벨이 있는 노드를 피한다. 업무 파드에 꼭 단다
+        venfit.io/tier: business
+    spec:
+      priorityClassName: venfit-business
+      serviceAccountName: default # AWS 권한이 없다
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: app
+          image: erp-adapter
+          ports:
+            - name: http
+              containerPort: 8090
+          env:
+            - name: TZ
+              value: Asia/Seoul
+            # 연동할 ERP 하나. apps/backend/rollout.yaml의 ERP_TYPE과 같아야 한다. 도담으로 바꾸는 법은 README
+            - name: ERP_TYPE
+              value: VDF
+            # 시연 ERP(VDF). 주소와 포트는 venfit-infra-customer의 demo_onprem_ip, demo_erp_ports와 같다
+            - name: ERP_BASE_URL
+              value: http://10.40.0.10:8101
+          # 팀 공통 규칙: /readyz는 요청을 받을 준비가 됐는지, /healthz는 살아 있는지. ERP가 끊겨도 파드는 빠지지 않는다
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          # 노드는 t3.large(2 vCPU, 8GiB) 6대. 실제 사용량을 보고 고친다
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
