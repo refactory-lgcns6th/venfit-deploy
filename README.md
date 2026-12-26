@@ -16,7 +16,7 @@
 | `argocd/root.yaml` | 앱 묶음(app of apps). 처음 한 번만 사람이 적용한다 |
 | `argocd/apps/` | Argo CD Application 목록. 파일을 더하면 자동 등록된다. 관측·점검 도구와 Argo Rollouts(카나리·블루/그린) |
 | `platform/base/` | 네임스페이스 5개, 네임스페이스별 `SecretStore` |
-| `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`) |
+| `platform/overlays/customer-a/` | 고객사 A 설정: 서비스 계정과 IRSA 역할 주석, 비밀 값 가져오기(`external-secrets.yaml`), 네트워크 정책(`network-policies.yaml`), 관측 화면을 보는 팀원 권한(`observability-viewers.yaml`) |
 | `versions.env` | 여러 곳이 같이 쓰는 이미지 버전. Neo4j Community **5.26.35**(다이제스트 고정). 중앙 EC2와 로컬도 같은 값을 쓴다 |
 | `local/` | 노트북용 Neo4j compose(쓰기 가능). 사용법은 [local/README.md](local/README.md) |
 | `demo/keycloak/` | 시연 Keycloak realm `venfit-demo`(비밀 값 없음). 시연 EC2와 노트북이 같은 파일을 가져온다. [설명](demo/keycloak/README.md) |
@@ -93,6 +93,7 @@
 | `trivy-operator` | trivy-operator 0.39.0 (aquasecurity) | 이미지 취약점·설정·권한 점검. 결과는 쿠버네티스 자원 |
 
 - 모두 우선순위 `venfit-platform`. 노드가 작아(t3.large) 캐시·테스트 파드는 끄고, 점검 작업은 한 번에 하나만 돈다.
+- 화면을 볼 팀원의 권한은 `observability-viewers.yaml`(그룹 `venfit-observability-viewers`)이다. 이 네임스페이스의 port-forward만 되고 비밀 값·로그·`exec`은 안 된다. 접속 준비는 venfit-infra-customer README "관측 화면 보기"를 따른다.
 - Grafana 화면: `kubectl -n observability port-forward svc/grafana 3000:80`
 - `observability/elastic/setup-job.yaml`의 버킷 이름에도 `ACCOUNT_ID`가 있다. 서비스 계정과 같은 PR에서 바꾼다.
 - Kibana 화면: `kubectl -n observability port-forward svc/venfit-kb-kb-http 5601` (사용자 `elastic`, 비밀번호는 Secret `venfit-logs-es-elastic-user`)
