@@ -1,0 +1,23 @@
+# 업체 표 동기화 (mirror)
+
+중앙 배포 묶음의 업체 데이터를 고객사 DB `common_mirror` 18표에 넣는다. 앱 코드와 환경 변수 설명은 `venfit-backend`의 `sync/README.md`에 있다. 그래프는 [`graph-sync/`](../graph-sync/)가 맡는다.
+
+이미지가 없어 `suspend: true`이고, **Argo CD에 아직 등록하지 않았다**(`argocd/apps/`에 없음). DB 비밀 값 이름이 자리값이라 등록하면 ExternalSecret 오류가 난다.
+
+## 켜는 순서
+
+1. 고객사 DB에 `common_mirror`, `venfit` 스키마를 만들고 `venfit.app_config`에 `tenant` 설정을 넣는다.
+2. `external-secret.yaml`의 `rds!cluster-TODO`를 고객사 `terraform output db_master_secret_arn`의 이름으로 바꾼다. ARN 끝에 붙는 `-`와 여섯 글자는 뺀다.
+3. `config/`의 서명 키와 공개 키를 넣는다. [`graph-sync/config/`](../graph-sync/config/)와 같은 값이다.
+4. `kustomization.yaml`에 `ACCOUNT_ID`와 이미지 다이제스트를 넣고 `suspend`를 `false`로 바꾼다.
+5. `argocd/apps/mirror.yaml`을 더한다(`graph-sync.yaml`을 본뜬다).
+
+## 통신
+
+나가는 곳은 고객사 DB(5432)와 중앙 배포 API·S3(443)뿐이다. `platform/overlays/customer-a/network-policies.yaml`의 `app-traffic`이 이미 열어 두어 새로 여는 것은 없다.
+
+## 손으로 돌리기
+
+```
+kubectl -n venfit-app create job --from=cronjob/mirror mirror-manual-1
+```

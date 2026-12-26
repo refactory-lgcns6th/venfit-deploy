@@ -7,7 +7,7 @@
 | [`backend/`](backend/) | `venfit-app` | `backend`. 로그인 설정만 있고 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | `frontend/` | `venfit-app` | (AWS 권한 없음) | `venfit-business` |
 | `event-handler/`, `scheduler/` | `venfit-app` | `event-handler`, `scheduler` | `venfit-business` |
-| `mirror/` | `venfit-app` | `mirror` | `venfit-business` |
+| [`mirror/`](mirror/) | `venfit-app` | `mirror`(업체 표를 고객사 DB에 반영). 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | [`graph-sync/`](graph-sync/) | `venfit-app` | `graph-sync`(mirror 버킷 `graph/`, Neo4j 다시 띄우기). 이미지가 나올 때까지 멈춤 | `venfit-business` |
 | [`neo4j/`](neo4j/) | `venfit-app` | `graph-loader`(mirror 버킷 `graph/` 읽기), 계정은 ExternalSecret `neo4j-auth` | `venfit-business` |
 | [`erp-adapter/`](erp-adapter/) | `venfit-erp` | (AWS 권한 없음). 1개만 띄움. 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |

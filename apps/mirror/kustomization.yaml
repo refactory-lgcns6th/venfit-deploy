@@ -1,0 +1,21 @@
+# 업체 표 동기화 작업. 앱 코드는 venfit-backend의 sync/. 여기는 일정, 설정값, DB 접속 정보만.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: venfit-app
+labels:
+  - pairs:
+      app.kubernetes.io/name: mirror
+      app.kubernetes.io/part-of: venfit
+    includeTemplates: true
+resources:
+  - cronjob.yaml
+  - external-secret.yaml
+configMapGenerator:
+  - name: mirror-bundle-verify
+    envs: [config/bundle.env]
+  - name: mirror-bundle-public-key
+    files: [config/public_key.pem]
+images: # 이미지가 나오면 다이제스트를 바꾸고 cronjob.yaml의 suspend를 false로 한다
+  - name: mirror
+    newName: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/venfit-customer-a/mirror
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
