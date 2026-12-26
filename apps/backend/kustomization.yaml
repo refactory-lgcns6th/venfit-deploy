@@ -11,6 +11,7 @@ labels:
     includeTemplates: true
 resources:
   - rollout.yaml
+  - external-secret.yaml
   - analysis-template.yaml
   - service.yaml
   - pdb.yaml

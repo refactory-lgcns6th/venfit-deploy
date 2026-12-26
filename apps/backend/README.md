@@ -27,6 +27,14 @@
 
 실제 고객사 IdP가 공인 인증서를 쓰면 초기화 컨테이너, ConfigMap, `JAVA_TOOL_OPTIONS`를 뺀다.
 
+## DB 접속
+
+`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`를 ExternalSecret `backend-db`가 만든다. 주소는 Aurora writer이고 TLS로 붙는다.
+
+- **켜기 전에** `external-secret.yaml`의 `rds!cluster-TODO`를 venfit-infra-customer `terraform output db_master_secret_arn`의 이름으로 바꾼다. ARN 끝에 붙는 `-`와 여섯 글자는 뺀다. [`apps/mirror/`](../mirror/)와 같은 값이다.
+- 지금은 DB 관리자 계정을 쓴다. 백엔드 전용 계정을 만들지는 팀 결정 전이다. Flyway가 `vector` 확장을 만들므로 전용 계정에도 그 권한이 필요하다.
+- **관리자 비밀번호는 RDS가 7일마다 자동으로 바꾼다.** 떠 있는 파드는 옛 값을 계속 쓰므로 새 DB 연결이 실패하고 `/readyz`가 내려갈 수 있다. Secret이 새 값으로 바뀐 뒤(최대 1시간) 다시 띄운다: `kubectl argo rollouts restart backend -n venfit-app`
+
 ## 접속 허용 대역 (`ALLOWED_CLIENT_CIDRS`)
 
 업무 API(8080)를 쓸 수 있는 사내망 대역이다. 백엔드가 이 대역 밖의 요청을 403 `NETWORK_NOT_ALLOWED`로 거절한다. 값은 venfit-infra-customer의 `onprem_cidr`(시연 `10.40.0.0/16`)와 같아야 한다.

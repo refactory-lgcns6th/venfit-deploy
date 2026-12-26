@@ -140,9 +140,8 @@ spec:
             # truststore 초기화 컨테이너가 만든 파일: Java 기본 인증서 + venfit-demo-ca
             - name: JAVA_TOOL_OPTIONS
               value: -Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit
-          # 비밀 값은 ExternalSecret이 만든 Secret에서 읽는다(README "비밀 값 가져오기")
-          # envFrom:
-          #   - secretRef: {name: central}
+          envFrom:
+            - secretRef: {name: backend-db} # SPRING_DATASOURCE_*(external-secret.yaml)
           # 팀 공통 규칙: /readyz는 요청을 받을 준비가 됐는지, /healthz는 살아 있는지
           # 시작이 끝날 때까지 아래 두 확인을 미룬다. 5초마다 보고 3분 안에 답하지 않으면 다시 띄운다(3분은 실제 시작 시간을 잰 뒤 고친다)
           startupProbe:
