@@ -5,7 +5,7 @@ kind: Rollout
 metadata:
   name: app-template # 바꿀 곳
 spec:
-  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트·ERP 어댑터)
+  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트)
   replicas: 2
   revisionHistoryLimit: 3
   strategy:

@@ -5,7 +5,7 @@ kind: Rollout
 metadata:
   name: backend
 spec:
-  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트·ERP 어댑터)
+  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트)
   replicas: 2
   revisionHistoryLimit: 3
   strategy:
@@ -105,6 +105,18 @@ spec:
             # 도구 API(8081)와 /readyz, /healthz에는 적용하지 않는다(README "접속 허용 대역")
             - name: ALLOWED_CLIENT_CIDRS
               value: 10.40.0.0/16
+            # ERP 어댑터(apps/erp-adapter). ERP와 메일은 이 주소로만 부른다
+            - name: ERP_ADAPTER_URL
+              value: http://erp-adapter.venfit-erp.svc
+            # 연동할 ERP 하나(VDF 또는 DODAM). apps/erp-adapter/deployment.yaml의 ERP_TYPE과 같아야 한다
+            - name: ERP_TYPE
+              value: VDF
+            # 견적 메일을 보내지 않을 사내 도메인(쉼표로 구분). 시연 VDF의 구매팀 메일 도메인. 도담은 비우면 백엔드가 뜨지 않는다
+            - name: MAIL_INTERNAL_DOMAINS
+              value: vdf.example
+            # 업체를 고를 때 넣는 기본 회신 기한(일). 담당자가 견적요청을 만들 때 정한 기한으로 바뀐다
+            - name: RFQ_DEFAULT_REPLY_DAYS
+              value: "7"
             # 로그인: 시연 Keycloak(다른 고객사는 그 회사 IdP). 발급자 값은 토큰의 iss와 글자까지 같아야 한다
             - name: OIDC_ISSUER
               value: https://keycloak.demo.internal:8443/realms/venfit-demo
