@@ -1,4 +1,5 @@
 # 화면. Elasticsearch(앱 로그, logs-venfit-*)와 CloudWatch(AWS 지표, IRSA 역할 grafana)를 본다. 로그를 자세히 볼 때는 Kibana.
+# "모델 비용" 대시보드는 Aurora의 venfit.llm_usage를 읽기 전용 계정으로 본다(ExternalSecret grafana-db).
 # 관리자 계정은 ExternalSecret grafana-admin(Secrets Manager)에서 읽는다.
 # 차트: grafana-community/helm-charts grafana 15.1.0 (앱 13.4.0). 옛 grafana/helm-charts의 grafana 차트는 deprecated.
 # values: https://raw.githubusercontent.com/grafana-community/helm-charts/grafana-15.1.0/charts/grafana/values.yaml
@@ -29,6 +30,18 @@ spec:
         envValueFrom:
           ES_PASSWORD:
             secretKeyRef: {name: venfit-logs-es-elastic-user, key: elastic} # ECK가 만든다(Grafana가 설정 파일의 $ES_PASSWORD를 채운다)
+          # 모델 비용 화면용 읽기 전용 DB 계정. 없어도 Grafana는 떠야 하므로 optional이다.
+          # 환경 변수는 뜰 때만 읽는다. 비밀 값이 나중에 생기거나 바뀌면 kubectl -n observability rollout restart deploy/grafana
+          GRAFANA_DB_HOST:
+            secretKeyRef: {name: grafana-db, key: host, optional: true}
+          GRAFANA_DB_PORT:
+            secretKeyRef: {name: grafana-db, key: port, optional: true}
+          GRAFANA_DB_NAME:
+            secretKeyRef: {name: grafana-db, key: dbname, optional: true}
+          GRAFANA_DB_USER:
+            secretKeyRef: {name: grafana-db, key: username, optional: true}
+          GRAFANA_DB_PASSWORD:
+            secretKeyRef: {name: grafana-db, key: password, optional: true}
         testFramework:
           enabled: false
         datasources:
@@ -56,6 +69,185 @@ spec:
                 jsonData:
                   authType: default # IRSA
                   defaultRegion: ap-northeast-2
+              - name: Aurora
+                type: grafana-postgresql-datasource
+                uid: aurora
+                access: proxy
+                url: $GRAFANA_DB_HOST:$GRAFANA_DB_PORT
+                user: $GRAFANA_DB_USER
+                jsonData:
+                  database: $GRAFANA_DB_NAME
+                  sslmode: require
+                  postgresVersion: 1600
+                  maxOpenConns: 2 # Aurora 연결을 아낀다
+                  maxIdleConns: 1
+                  connMaxLifetime: 14400
+                secureJsonData:
+                  password: $GRAFANA_DB_PASSWORD
+        dashboardProviders:
+          dashboardproviders.yaml:
+            apiVersion: 1
+            providers:
+              - name: venfit
+                orgId: 1
+                type: file
+                disableDeletion: true
+                editable: false
+                options:
+                  path: /var/lib/grafana/dashboards/venfit
+        dashboards:
+          venfit:
+            # 모델 비용. 비용은 실제 비용이고, 아직 모르면 호출 전 예상 비용으로 더한다. 차단된 호출(BLOCKED)은 뺀다.
+            # venfit_grafana_ro가 읽을 수 있는 열만 쓴다(venfit-infra-customer README). 열을 더하려면 두 곳을 함께 고친다.
+            model-cost:
+              json: |
+                {
+                 "uid": "venfit-model-cost",
+                 "title": "모델 비용",
+                 "tags": ["venfit"],
+                 "schemaVersion": 41,
+                 "editable": false,
+                 "timezone": "Asia/Seoul",
+                 "refresh": "5m",
+                 "time": {"from": "now-14d", "to": "now"},
+                 "panels": [
+                  {
+                   "id": 1,
+                   "type": "stat",
+                   "title": "비용",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 0, "y": 0, "w": 4, "h": 4},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT SUM(COALESCE(cost_usd, estimated_cost_usd)) AS \"비용\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED'"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}, "unit": "currencyUSD", "decimals": 2}, "overrides": []},
+                   "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "none", "graphMode": "none", "textMode": "value"},
+                   "description": "실제 비용. 아직 모르면 호출 전에 잡아 둔 예상 비용으로 더한다. 차단된 호출은 뺀다."
+                  },
+                  {
+                   "id": 2,
+                   "type": "stat",
+                   "title": "호출 수",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 4, "y": 0, "w": 4, "h": 4},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT COUNT(*) AS \"호출 수\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED'"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}}, "overrides": []},
+                   "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "none", "graphMode": "none", "textMode": "value"},
+                   "description": "차단된 호출은 뺀다."
+                  },
+                  {
+                   "id": 3,
+                   "type": "stat",
+                   "title": "실제 비용을 모르는 호출",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 8, "y": 0, "w": 4, "h": 4},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT COUNT(*) AS \"호출 수\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED' AND cost_usd IS NULL"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}}, "overrides": []},
+                   "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "none", "graphMode": "none", "textMode": "value"},
+                   "description": "비용에 예상 금액으로 들어간 호출 수. 많으면 비용 합계를 그대로 믿기 어렵다."
+                  },
+                  {
+                   "id": 4,
+                   "type": "stat",
+                   "title": "대체 모델 비율",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 12, "y": 0, "w": 4, "h": 4},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT AVG(is_fallback_model::int) AS \"비율\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED'"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}, "unit": "percentunit", "decimals": 1}, "overrides": []},
+                   "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "none", "graphMode": "none", "textMode": "value"}
+                  },
+                  {
+                   "id": 5,
+                   "type": "stat",
+                   "title": "오류 비율",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 16, "y": 0, "w": 4, "h": 4},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT AVG((status = 'ERROR')::int) AS \"비율\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status NOT IN ('BLOCKED', 'STARTED')"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}, "unit": "percentunit", "decimals": 1}, "overrides": []},
+                   "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "none", "graphMode": "none", "textMode": "value"},
+                   "description": "끝난 호출 가운데 ERROR. 형식 오류와 검사 실패는 아래 표에 따로 있다."
+                  },
+                  {
+                   "id": 6,
+                   "type": "stat",
+                   "title": "평균 응답 시간",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 20, "y": 0, "w": 4, "h": 4},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT AVG(latency_ms) AS \"응답 시간\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status NOT IN ('BLOCKED', 'STARTED')"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}, "unit": "ms", "decimals": 1}, "overrides": []},
+                   "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "none", "graphMode": "none", "textMode": "value"}
+                  },
+                  {
+                   "id": 7,
+                   "type": "timeseries",
+                   "title": "일별·모델별 비용",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 0, "y": 4, "w": 14, "h": 8},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "time_series", "rawSql": "SELECT date_trunc('day', created_at, 'Asia/Seoul') AS time, model_id AS metric, SUM(COALESCE(cost_usd, estimated_cost_usd)) AS value FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED' GROUP BY 1, 2 ORDER BY 1, 2"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "palette-classic-by-name"}, "unit": "currencyUSD", "custom": {"drawStyle": "bars", "fillOpacity": 85, "lineWidth": 0, "barAlignment": 1, "barWidthFactor": 0.6, "stacking": {"mode": "normal", "group": "A"}, "axisSoftMin": 0}}, "overrides": [{"matcher": {"id": "byRegexp", "options": "/haiku/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}]}, {"matcher": {"id": "byRegexp", "options": "/gpt-6-luna/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}]}, {"matcher": {"id": "byRegexp", "options": "/titan/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}]}]},
+                   "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}}
+                  },
+                  {
+                   "id": 8,
+                   "type": "barchart",
+                   "title": "에이전트별 비용",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 14, "y": 4, "w": 10, "h": 8},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT agent AS \"에이전트\", SUM(COALESCE(cost_usd, estimated_cost_usd)) AS \"비용\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED' GROUP BY agent ORDER BY 2 DESC"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "#338ced"}, "unit": "currencyUSD", "decimals": 2, "custom": {"fillOpacity": 85, "lineWidth": 0, "axisSoftMin": 0}}, "overrides": []},
+                   "options": {"orientation": "horizontal", "xField": "에이전트", "showValue": "always", "barWidth": 0.6, "legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "single"}}
+                  },
+                  {
+                   "id": 9,
+                   "type": "timeseries",
+                   "title": "일별·모델별 호출 수",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "time_series", "rawSql": "SELECT date_trunc('day', created_at, 'Asia/Seoul') AS time, model_id AS metric, COUNT(*) AS value FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED' GROUP BY 1, 2 ORDER BY 1, 2"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "palette-classic-by-name"}, "custom": {"drawStyle": "bars", "fillOpacity": 85, "lineWidth": 0, "barAlignment": 1, "barWidthFactor": 0.6, "stacking": {"mode": "normal", "group": "A"}, "axisSoftMin": 0}}, "overrides": [{"matcher": {"id": "byRegexp", "options": "/haiku/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}]}, {"matcher": {"id": "byRegexp", "options": "/gpt-6-luna/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}]}, {"matcher": {"id": "byRegexp", "options": "/titan/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}]}]},
+                   "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}}
+                  },
+                  {
+                   "id": 10,
+                   "type": "timeseries",
+                   "title": "일별 토큰",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "time_series", "rawSql": "SELECT date_trunc('day', created_at, 'Asia/Seoul') AS time, SUM(input_tokens) AS \"입력\", SUM(output_tokens) AS \"출력\", SUM(cache_read_tokens) AS \"캐시 읽기\", SUM(cache_write_tokens) AS \"캐시 쓰기\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED' GROUP BY 1 ORDER BY 1"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "palette-classic-by-name"}, "unit": "short", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "always", "pointSize": 8, "spanNulls": false, "axisSoftMin": 0}}, "overrides": []},
+                   "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
+                   "description": "토큰 수가 기록되지 않은 호출은 빠진다."
+                  },
+                  {
+                   "id": 11,
+                   "type": "timeseries",
+                   "title": "일별 대체 모델·오류 비율",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 0, "y": 20, "w": 12, "h": 8},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "time_series", "rawSql": "SELECT date_trunc('day', created_at, 'Asia/Seoul') AS time, AVG(is_fallback_model::int) AS \"대체 모델\", AVG((status = 'ERROR')::int) AS \"오류\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status NOT IN ('BLOCKED', 'STARTED') GROUP BY 1 ORDER BY 1"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}, "unit": "percentunit", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "always", "pointSize": 8, "spanNulls": false, "axisSoftMin": 0}}, "overrides": [{"matcher": {"id": "byRegexp", "options": "/^대체 모델$/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}]}, {"matcher": {"id": "byRegexp", "options": "/^오류$/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}]}]},
+                   "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}}
+                  },
+                  {
+                   "id": 12,
+                   "type": "timeseries",
+                   "title": "일별·모델별 평균 응답 시간",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 12, "y": 20, "w": 12, "h": 8},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "time_series", "rawSql": "SELECT date_trunc('day', created_at, 'Asia/Seoul') AS time, model_id AS metric, AVG(latency_ms) AS value FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status NOT IN ('BLOCKED', 'STARTED') GROUP BY 1, 2 ORDER BY 1, 2"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "palette-classic-by-name"}, "unit": "ms", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "always", "pointSize": 8, "spanNulls": false, "axisSoftMin": 0}}, "overrides": [{"matcher": {"id": "byRegexp", "options": "/haiku/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}]}, {"matcher": {"id": "byRegexp", "options": "/gpt-6-luna/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}]}, {"matcher": {"id": "byRegexp", "options": "/titan/"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}]}]},
+                   "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}}
+                  },
+                  {
+                   "id": 13,
+                   "type": "table",
+                   "title": "모델·에이전트별 자세히",
+                   "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
+                   "gridPos": {"x": 0, "y": 28, "w": 24, "h": 9},
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT model_id AS \"모델\", agent AS \"에이전트\", SUM(COALESCE(cost_usd, estimated_cost_usd)) AS \"비용\", COUNT(*) AS \"호출 수\", COUNT(*) FILTER (WHERE cost_usd IS NULL) AS \"실제 비용 모름\", SUM(input_tokens) AS \"입력 토큰\", SUM(output_tokens) AS \"출력 토큰\", COUNT(*) FILTER (WHERE is_fallback_model) AS \"대체 모델\", COUNT(*) FILTER (WHERE status = 'ERROR') AS \"오류\", COUNT(*) FILTER (WHERE status IN ('FORMAT_ERROR', 'CHECK_FAILED')) AS \"형식·검사 실패\", AVG(latency_ms) AS \"평균 응답 시간\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED' GROUP BY 1, 2 ORDER BY 3 DESC"}],
+                   "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}}, "overrides": [{"matcher": {"id": "byName", "options": "모델"}, "properties": [{"id": "custom.width", "value": 260}]}, {"matcher": {"id": "byName", "options": "비용"}, "properties": [{"id": "unit", "value": "currencyUSD"}, {"id": "decimals", "value": 2}]}, {"matcher": {"id": "byName", "options": "평균 응답 시간"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 1}]}]},
+                   "options": {}
+                  }
+                 ]
+                }
   destination:
     server: https://kubernetes.default.svc
     namespace: observability
