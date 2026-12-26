@@ -18,6 +18,8 @@
 
 ## 손으로 돌리기
 
+이름은 매번 새로 짓는다. 이미 끝난 이름을 다시 쓰면 아무것도 하지 않고 끝난다.
+
 ```
 kubectl -n venfit-app create job --from=cronjob/mirror mirror-manual-1
 ```
