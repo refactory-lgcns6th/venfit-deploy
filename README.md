@@ -27,8 +27,8 @@
 | 무엇 | 값 |
 |---|---|
 | 네임스페이스 | `venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`, `observability` (+ 인프라가 만드는 `cicd`, `argocd`) |
-| 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 Valkey 비밀번호와 `agent-db`만, `argocd`는 있음) |
-| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neo4j-auth`(Neo4j 계정)·`/backend-oidc`(백엔드 로그인 클라이언트)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/agent-db`(에이전트 체크포인트 전용 DB 계정, `venfit-agent`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`(`observability`), `/slack-deploy`(`argocd`) |
+| 비밀 값 읽기 | 네임스페이스마다 서비스 계정 `secret-reader` + `SecretStore` `aws` (`venfit-agent`는 Valkey 비밀번호, `agent-db`, `phoenix-api-key`만, `argocd`는 있음) |
+| 비밀 값 이름 | `venfit-customer-a/central`·DB 관리자 비밀 값·`/db-endpoints`(Aurora writer·reader 주소)·`/neo4j-auth`(Neo4j 계정)·`/backend-oidc`(백엔드 로그인 클라이언트)(`venfit-app`), `/valkey`(Valkey 비밀번호, `venfit-agent`·`venfit-app`), `/agent-db`(에이전트 체크포인트 전용 DB 계정, `venfit-agent`), `/erp`(`venfit-erp`), `/web-search`(`venfit-crawl`), `/slack`·`/grafana-admin`·`/grafana-db`(모델 비용 화면용 읽기 전용 DB 계정)·`/phoenix`(Phoenix DB 계정·로그인)(`observability`), `/phoenix-api-key`(추적을 보내는 키, `venfit-agent`), `/slack-deploy`(`argocd`) |
 | IRSA 역할 | `venfit-customer-a-<backend, mirror, graph-sync, graph-loader, agent, es-snapshot, grafana, secret-reader-<app, erp, agent, crawl, observability, argocd>>` |
 | 우선순위 | `venfit-business`(업무 파드), `venfit-platform`(운영 도구) |
 | 디스크 | StorageClass `gp3` |
@@ -54,6 +54,8 @@
 | `venfit-app` | `venfit-customer-a/neo4j-auth` | `neo4j-auth`(키 `username`, `password`) |
 | `venfit-app` | `venfit-customer-a/backend-oidc` | `backend-oidc`(키 `client_secret`, `svc_erp_vdf_read_client_secret`, `svc_erp_dodam_read_client_secret`) |
 | `venfit-agent` | `venfit-customer-a/agent-db` | `agent-db`(키 `username`, `password`, `host`, `port`, `dbname`, `schema`) |
+| `venfit-agent` | `venfit-customer-a/phoenix-api-key` | `phoenix-api-key`(키 `api_key`. `apps/phoenix/`에 있어 Phoenix를 등록한 뒤에 만들어진다) |
+| `observability` | `venfit-customer-a/phoenix` | `phoenix`(위와 같음) |
 | `venfit-erp` | `venfit-customer-a/erp` | `erp` |
 | `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
 | `observability` | `venfit-customer-a/slack` | `slack` |
@@ -98,7 +100,7 @@
 - `observability/elastic/setup-job.yaml`의 버킷 이름에도 `ACCOUNT_ID`가 있다. 서비스 계정과 같은 PR에서 바꾼다.
 - Kibana 화면: `kubectl -n observability port-forward svc/venfit-kb-kb-http 5601` (사용자 `elastic`, 비밀번호는 Secret `venfit-logs-es-elastic-user`)
 - 확인 필요: Fluent Bit·Grafana는 지금 ECK 기본 관리자(`elastic`)로 붙는다. 쓰기·읽기 전용 사용자는 1/12 뒤 만든다. 카나리 판정용 읽기 사용자(Secret `es-canary-reader`)도 그때.
-- Phoenix(LLM 추적)는 에이전트 팀이 정한 뒤 더한다.
+- Phoenix(LLM 추적)는 배포 설정만 있고 아직 등록하지 않았다. 버전이 정해지면 [apps/phoenix/README.md](apps/phoenix/README.md)의 순서로 켠다. 화면: `kubectl -n observability port-forward svc/phoenix 6006:6006`
 
 ## 자동 검사
 
@@ -128,6 +130,6 @@ kubectl kustomize platform/overlays/customer-a
 
 ## 나중에 할 것
 
-- 앱별 배포 설정(`apps/`), Phoenix(LLM 추적)
+- 앱별 배포 설정(`apps/`), Phoenix(LLM 추적) 버전 정하고 켜기
 - 네트워크 정책 포트 좁히기(앱 포트가 정해진 뒤)
 - 그래프 동기화 작업(`apps/graph-sync`): 앱 이미지가 나오면 다이제스트를 넣고 `suspend: false`

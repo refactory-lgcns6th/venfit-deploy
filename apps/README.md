@@ -13,6 +13,7 @@
 | [`erp-adapter/`](erp-adapter/) | `venfit-erp` | (AWS 권한 없음). 1개만 띄움. 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | [`agent/`](agent/) | `venfit-agent` | `agent`. 도구 API 토큰 설정만 있고 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | [`valkey/`](valkey/) | `venfit-agent` | (AWS 권한 없음, 비밀번호는 ExternalSecret `valkey`) | `venfit-business` |
+| [`phoenix/`](phoenix/) | `observability` | (AWS 권한 없음, 비밀 값은 ExternalSecret `phoenix`). 버전이 정해질 때까지 배포하지 않음 | `venfit-platform` |
 | `crawler/` | `venfit-crawl` | (AWS 권한 없음) | `venfit-business` |
 | `observability/` | `observability` | `elasticsearch`, `grafana` | `venfit-platform` |
 
