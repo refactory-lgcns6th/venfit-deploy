@@ -1,0 +1,59 @@
+# 평일 09~18시에 1시간마다: 중앙 묶음 확인 → 서명 확인 → 업체 18표를 고객사 DB에 반영(API 명세 E-11).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mirror
+spec:
+  suspend: true # 앱 이미지가 아직 없다. 이미지 다이제스트를 넣는 PR에서 false로 바꾼다
+  schedule: "10 9-17 * * 1-5" # 노드는 08:50에 뜨고 18:00에 꺼진다
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            venfit.io/tier: business
+        spec:
+          priorityClassName: venfit-business
+          serviceAccountName: mirror
+          automountServiceAccountToken: false # 쿠버네티스 API를 부르지 않는다
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: mirror
+              image: mirror
+              env:
+                - {name: BUNDLE_PUBLIC_KEY_FILE, value: /etc/venfit/bundle/public_key.pem}
+                # 표 하나에서 이 비율(%)을 넘게 지우는 묶음은 거부한다. 정상으로 확인했으면 100으로 올려 한 번 돌리고 되돌린다
+                - {name: MIRROR_MAX_DELETE_PERCENT, value: "30"}
+                # Job 이름(일정 이름과 실행 예정 시각)이 task_run.event_id가 된다
+                - name: JOB_NAME
+                  valueFrom:
+                    fieldRef: {fieldPath: "metadata.labels['batch.kubernetes.io/job-name']"}
+              envFrom:
+                - configMapRef: {name: mirror-bundle-verify}
+                - secretRef: {name: central} # api_url, customer_id, customer_key
+                - secretRef: {name: mirror-db} # SPRING_DATASOURCE_*
+              resources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {memory: 512Mi}
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+                - {name: bundle-key, mountPath: /etc/venfit/bundle, readOnly: true}
+          volumes:
+            - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+            - name: bundle-key
+              configMap: {name: mirror-bundle-public-key}
