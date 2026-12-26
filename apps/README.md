@@ -5,7 +5,7 @@
 | 폴더 | 네임스페이스 | 서비스 계정 | 우선순위 |
 |---|---|---|---|
 | [`backend/`](backend/) | `venfit-app` | `backend`. 로그인 설정만 있고 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
-| `frontend/` | `venfit-app` | (AWS 권한 없음) | `venfit-business` |
+| [`frontend/`](frontend/) | `venfit-app` | (AWS 권한 없음). 화면 입구인 내부 ALB Ingress도 여기 있음. 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | `event-handler/`, `scheduler/` | `venfit-app` | `event-handler`, `scheduler` | `venfit-business` |
 | [`mirror/`](mirror/) | `venfit-app` | `mirror`(업체 표를 고객사 DB에 반영). 이미지가 나올 때까지 배포하지 않음 | `venfit-business` |
 | [`graph-sync/`](graph-sync/) | `venfit-app` | `graph-sync`(mirror 버킷 `graph/`, Neo4j 다시 띄우기). 이미지가 나올 때까지 멈춤 | `venfit-business` |

@@ -1,0 +1,101 @@
+# 프런트엔드 카나리. apps/_template-canary를 따른다. 정적 파일만 내주므로 AWS 권한, 비밀 값, 백엔드 주소가 필요 없다.
+# Argo Rollouts(argocd/apps/argo-rollouts.yaml)가 이 Rollout을 맡는다.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: frontend
+spec:
+  # 영역 3개·노드 6대. 2개 이상이면 한 영역이 멈춰도 남는다(웹·백엔드·에이전트)
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    # 카나리(배포 계획서: 웹·백엔드). 트래픽 라우터가 없어 비율은 파드 수로 맞춘다(2개면 50% = 새 파드 1개).
+    # 단계와 판정 수치는 1월 초 팀이 정한다. 아래는 자리값이다.
+    canary:
+      steps:
+        - setWeight: 50
+        - pause: {duration: 5m} # 자리값
+      # 새 파드가 뜬 뒤(1단계부터) 오류율을 계속 본다. 기준을 넘으면 자동으로 되돌린다
+      analysis:
+        templates:
+          - templateName: error-rate
+        startingStep: 1
+        args:
+          - name: query
+            # 바꿀 곳: 최근 2분 이 앱 로그의 5xx 비율을 숫자 하나로 돌려주는 ES SQL. 자리값이다.
+            # 필드 이름(상태 코드 status 등)은 앱 로그 형식에 따라 앱 팀이 정한다(Fluent Bit은 라벨의 점을 _로 바꾼다).
+            # 이름은 큰따옴표 대신 백틱으로 감싼다(JSON 본문에 그대로 들어가도 깨지지 않게). 요청이 없으면 0으로 나누지 않게 NULLIF를 쓴다. 결과가 null이면 판정 오류로 센다
+            value: >-
+              SELECT CAST(SUM(CASE WHEN status >= 500 THEN 1 ELSE 0 END) AS DOUBLE) / NULLIF(COUNT(*), 0)
+              FROM `logs-venfit-k8s`
+              WHERE kubernetes.namespace_name = 'venfit-app' AND kubernetes.container_name = 'frontend'
+              AND `@timestamp` > NOW() - INTERVAL 2 MINUTES
+          - name: max-error-ratio
+            value: "0.05" # 자리값: 1월 초 팀이 정한다
+  # kustomize는 Rollout(CRD)의 selector·파드 라벨에 공통 라벨을 붙이지 않는다. 그래서 여기 직접 적는다(PDB·분산이 이 라벨로 고른다)
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+        app.kubernetes.io/part-of: venfit
+        # Jenkins(cicd)가 이 라벨이 있는 노드를 피한다. 업무 파드에 꼭 단다
+        venfit.io/tier: business
+    spec:
+      priorityClassName: venfit-business
+      serviceAccountName: default # AWS 권한이 없다
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      # 영역마다, 노드마다 나눈다. 아침(08:50)에 노드가 한꺼번에 뜨고 Spot이 한 영역에서 모자랄 수 있어
+      # 막지는 않는다(ScheduleAnyway). 영역이 몰리면 kubectl rollout restart로 다시 나눈다
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: frontend
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: frontend
+      containers:
+        - name: app
+          image: frontend
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TZ
+              value: Asia/Seoul
+          # 팀 공통 규칙: /readyz는 요청을 받을 준비가 됐는지, /healthz는 살아 있는지
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          # 노드는 t3.large(2 vCPU, 8GiB) 6대. 요청 합이 노드를 넘으면 뜨지 않는다. 실제 사용량을 보고 고친다
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

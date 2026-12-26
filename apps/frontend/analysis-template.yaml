@@ -1,0 +1,36 @@
+# 카나리 판정: Elasticsearch(앱 로그, logs-venfit-*)에 SQL로 오류율을 1분마다 묻는다.
+# 기준을 두 번 넘거나 ES가 계속 답하지 않으면 실패 → 자동 되돌리기.
+# 질의(SQL)·기준은 rollout.yaml의 args로 받고, 인증은 이 앱 네임스페이스의 Secret에서 읽는다(Rollout args는 Secret을 못 받는다). ES SQL 응답: rows[0][0] (숫자 하나)
+# 출처: https://argoproj.github.io/argo-rollouts/analysis/web/, https://www.elastic.co/docs/reference/query-languages/sql/sql-rest
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: error-rate
+spec:
+  args:
+    - name: query
+    - name: max-error-ratio
+    - name: es-auth
+      valueFrom:
+        secretKeyRef: # 바꿀 곳: 읽기 전용 ES 사용자 Secret(키 basic = base64("사용자:비밀번호")). 확인 필요: 1/12 뒤 만든다
+          name: es-canary-reader
+          key: basic
+  metrics:
+    - name: error-ratio
+      interval: 1m
+      failureLimit: 1
+      provider:
+        web:
+          method: POST
+          url: "https://venfit-logs-es-http.observability.svc.cluster.local:9200/_sql?format=json"
+          insecure: true # 클러스터 안 ECK 자체 서명 인증서
+          headers:
+            - key: Authorization
+              value: "Basic {{ args.es-auth }}"
+            - key: Content-Type
+              value: application/json
+          jsonBody:
+            query: "{{ args.query }}"
+          timeoutSeconds: 10
+          jsonPath: "{$.rows[0][0]}"
+      successCondition: asFloat(result) <= asFloat("{{ args.max-error-ratio }}")
