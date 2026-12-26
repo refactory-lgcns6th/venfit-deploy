@@ -15,6 +15,7 @@
 
 - 이름 `keycloak.demo.internal`은 CoreDNS가 풀어 준다. EKS 애드온 설정값이라 venfit-infra-customer `eks.tf`(`coredns_corefile`)에 있다. 여기서 `coredns` ConfigMap을 고치면 애드온 업데이트 때 기본값으로 돌아가므로 고치지 않는다.
 - 로그인·토큰 교환 규칙(scope, 역할)은 realm 설명 `demo/keycloak/README.md`에 있다.
+- 로그인 시작·콜백·로그아웃 경로와 콜백 주소는 [`apps/frontend/README.md`](../frontend/README.md) "로그인 주소"에 맞춘다. ALB는 `/api`만 백엔드로 보낸다.
 
 ## 사설 CA 넣기
 
