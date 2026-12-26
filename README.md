@@ -54,11 +54,11 @@
 | `venfit-app` | `venfit-customer-a/neo4j-auth` | `neo4j-auth`(키 `username`, `password`) |
 | `venfit-app` | `venfit-customer-a/backend-oidc` | `backend-oidc`(키 `client_secret`, `svc_erp_vdf_read_client_secret`, `svc_erp_dodam_read_client_secret`) |
 | `venfit-agent` | `venfit-customer-a/agent-db` | `agent-db`(키 `username`, `password`, `host`, `port`, `dbname`, `schema`) |
+| `venfit-agent` | `venfit-customer-a/phoenix-api-key` | `phoenix-api-key`(키 `api_key`. `apps/phoenix/`에 있어 Phoenix를 등록한 뒤에 만들어진다) |
+| `observability` | `venfit-customer-a/phoenix` | `phoenix`(위와 같음) |
 | `venfit-erp` | `venfit-customer-a/erp` | `erp` |
 | `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
 | `observability` | `venfit-customer-a/slack` | `slack` |
-| `observability` | `venfit-customer-a/phoenix` | `phoenix`(`apps/phoenix/`에 있어 Phoenix를 등록한 뒤에 만들어진다) |
-| `venfit-agent` | `venfit-customer-a/phoenix-api-key` | `phoenix-api-key`(키 `api_key`, 위와 같음) |
 | `argocd` | `venfit-customer-a/slack-deploy` | `argocd-notifications-secret`(Argo CD 배포 알림 봇 토큰 `slack-token`. 트리거·채널은 venfit-infra-customer `eks_addons.tf`) |
 
 - 비밀 값 안의 JSON 키를 그대로 Secret 키로 옮긴다. 키 이름은 앱 팀이 정하고, 앱은 `envFrom.secretRef`나 `secretKeyRef`로 읽는다.
