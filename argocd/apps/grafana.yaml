@@ -150,7 +150,7 @@ spec:
                    "title": "대체 모델 비율",
                    "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"},
                    "gridPos": {"x": 12, "y": 0, "w": 4, "h": 4},
-                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT AVG(is_fallback_model::int) AS \"비율\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status <> 'BLOCKED'"}],
+                   "targets": [{"refId": "A", "datasource": {"type": "grafana-postgresql-datasource", "uid": "aurora"}, "rawQuery": true, "editorMode": "code", "format": "table", "rawSql": "SELECT AVG(is_fallback_model::int) AS \"비율\" FROM venfit.llm_usage WHERE $__timeFilter(created_at) AND status NOT IN ('BLOCKED', 'STARTED')"}],
                    "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "text"}, "unit": "percentunit", "decimals": 1}, "overrides": []},
                    "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "none", "graphMode": "none", "textMode": "value"}
                   },

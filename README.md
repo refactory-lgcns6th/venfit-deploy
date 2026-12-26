@@ -77,7 +77,7 @@
 | `venfit-agent` | `venfit-app` | `venfit-app`(도구 API), observability, 바깥 443(Bedrock). 라벨 `app.kubernetes.io/name: agent` 파드만 DB 서브넷 5432(체크포인트) |
 | `venfit-erp` | `venfit-app` | **온프레미스 10.40.0.0/16**, observability |
 | `venfit-crawl` | `venfit-app` | observability, 바깥 80·443(VPC 안·온프레미스·메타데이터 제외) |
-| `observability` | 업무 네임스페이스 | VPC 안 443·5432(쿠버네티스 API, Phoenix DB), 바깥 443(S3·CloudWatch·Slack) |
+| `observability` | 업무 네임스페이스 | VPC 안 443·5432(쿠버네티스 API, Phoenix·Grafana DB), 바깥 443(S3·CloudWatch·Slack) |
 
 - 대역(10.30.0.0/16, 10.40.0.0/16)은 venfit-infra-customer의 `vpc_cidr`, `onprem_cidr` 기본값이다. Keycloak 주소 10.40.0.10은 `demo_onprem.tf`의 `demo_onprem_ip`, 8443은 `keycloak_port`다. 바뀌면 같이 고친다.
 - 새 통신이 필요하면 이 파일에 규칙을 더하는 PR을 올린다. 정책이 없으면 막힌다.
