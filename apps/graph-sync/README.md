@@ -27,7 +27,7 @@
 
 ### 배포 묶음
 
-1. `GET /manifest` → `{payload, signature: {alg, key_id, value}}`. `alg`와 `key_id`가 설정값과 같은지 보고, base64를 푼 payload 바이트 **그대로** 서명을 확인한다. 틀리면 아무것도 바꾸지 않는다.
+1. `GET /manifest` → `{manifest_url, expires_in: 300}`. 그 주소에서 `manifest.json`(`{payload, signature: {alg, key_id, value}}`)을 바로 받는다. `alg`와 `key_id`가 설정값과 같은지 보고, base64를 푼 payload 바이트 **그대로** 서명을 확인한다. 틀리면 아무것도 바꾸지 않는다.
 2. 저장해 둔 데이터셋 버전과 비교해 새것만 `GET /files?key=`로 받고 `sha256`을 확인한다. 변경분(`deltas`)이 비어 있어도 `full.version`이 더 높으면 받는다. 주소는 300초 동안만 쓸 수 있어 파일마다 받기 직전에 부른다.
 3. `vendor`(18개 표): 새로 시작하면 `vendor/full-vN.tar`, 아니면 `vendor/delta-vN.tar`를 순서대로(`<표>.upsert.parquet`, `<표>.delete.parquet`). `term_embedding`: 변경분 없이 `full`만 온다. 모델과 차원이 같을 때만 통째로 바꾼다.
 4. `graph`: 파일과 payload를 mirror 버킷에 올리고 Neo4j를 하나씩 다시 띄운다. 순서와 형식은 [`apps/neo4j/README.md`](../neo4j/README.md).
