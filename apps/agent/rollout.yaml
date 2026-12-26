@@ -86,7 +86,7 @@ spec:
               value: venfit-agent
             - name: CALLER_ALLOWED_SUBJECT
               value: system:serviceaccount:venfit-app:backend
-            # LLM 추적을 Phoenix(apps/phoenix)로 보낸다. 입력·출력·프롬프트 내용은 가리고 토큰 수, 시간, 오류만 남긴다
+            # LLM 추적을 Phoenix(apps/phoenix)로 보낸다. 입력·출력·프롬프트 내용을 가린다. LangChain 프롬프트 틀은 이 변수로 가려지지 않는다(apps/phoenix/README.md)
             - name: OPENINFERENCE_HIDE_INPUTS
               value: "true"
             - name: OPENINFERENCE_HIDE_OUTPUTS

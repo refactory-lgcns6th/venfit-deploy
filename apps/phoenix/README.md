@@ -4,7 +4,7 @@
 
 **아직 배포되지 않는다(Argo CD Application 없음).** 버전이 정해지지 않아 이미지 자리를 0으로 채운 다이제스트로 두었다.
 
-- 입력, 출력, 프롬프트 내용은 에이전트가 보내기 전에 가린다(`apps/agent/rollout.yaml`의 `OPENINFERENCE_HIDE_*`). 이 설정은 OpenInference 계측이 남기는 값에만 통한다. 코드에서 직접 붙이는 속성이나 오류 메시지는 가려지지 않으므로 업무 내용을 넣지 않는다.
+- 입력, 출력, 프롬프트 내용은 에이전트가 보내기 전에 가린다(`apps/agent/rollout.yaml`의 `OPENINFERENCE_HIDE_*`). 이 설정은 OpenInference 계측이 남기는 값에만 통한다. **LangChain 프롬프트 틀(`PromptTemplate`, `ChatPromptTemplate`)의 원문과 채운 값(`llm.prompt_template.*`)은 가리는 환경 변수가 없다.** 틀을 쓴다면 에이전트 코드에서 이 속성을 지워야 하고, 지워지는지 확인한 뒤 등록한다. 코드에서 직접 붙이는 속성이나 오류 메시지는 가려지지 않으므로 업무 내용을 넣지 않는다.
 - 화면은 port-forward로만 본다. Ingress와 gRPC(4317)는 열지 않는다.
 
 ## 처음 켜는 순서
