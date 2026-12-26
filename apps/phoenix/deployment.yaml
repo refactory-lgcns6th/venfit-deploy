@@ -1,0 +1,95 @@
+# 하나만 돌린다. 상태는 Aurora(DB phoenix)에 있어 다시 떠도 잃지 않는다. 내려가 있는 동안의 추적은 버려진다.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: phoenix
+  namespace: observability
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate # 뜰 때 DB 표를 고치므로 새 판과 옛 판이 함께 돌지 않게 한다
+  template:
+    spec:
+      priorityClassName: venfit-platform
+      automountServiceAccountToken: false # AWS·쿠버네티스 권한 없음
+      # 서비스 이름이 phoenix라 켜 두면 쿠버네티스가 PHOENIX_PORT=tcp://... 를 넣고, Phoenix가 포트로 읽다가 멈춘다
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # distroless nonroot. 버전을 정하면 그 이미지의 사용자와 같은지 본다
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: phoenix
+          image: phoenix
+          ports: # gRPC(4317)는 쓰지 않는다. 추적도 6006의 /v1/traces로 받는다
+            - name: http
+              containerPort: 6006
+          env:
+            - name: TZ
+              value: Asia/Seoul
+            - name: PHOENIX_POSTGRES_HOST
+              valueFrom: {secretKeyRef: {name: phoenix, key: db_host}}
+            - name: PHOENIX_POSTGRES_PORT
+              valueFrom: {secretKeyRef: {name: phoenix, key: db_port}}
+            - name: PHOENIX_POSTGRES_USER
+              valueFrom: {secretKeyRef: {name: phoenix, key: db_username}}
+            - name: PHOENIX_POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: phoenix, key: db_password}}
+            - name: PHOENIX_POSTGRES_DB
+              valueFrom: {secretKeyRef: {name: phoenix, key: db_name}}
+            # 로그인. PHOENIX_ADMIN_SECRET은 관리자 권한 토큰이라 넣지 않는다
+            - name: PHOENIX_ENABLE_AUTH
+              value: "true"
+            - name: PHOENIX_SECRET
+              valueFrom: {secretKeyRef: {name: phoenix, key: phoenix_secret}}
+            - name: PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD
+              valueFrom: {secretKeyRef: {name: phoenix, key: admin_initial_password}}
+            - name: PHOENIX_ENABLE_STRONG_PASSWORD_POLICY
+              value: "true"
+            - name: PHOENIX_DEFAULT_RETENTION_POLICY_DAYS
+              value: "30"
+            # 바깥으로 나가는 기능과 코드 실행 기능을 끈다
+            - name: PHOENIX_TELEMETRY_ENABLED
+              value: "false"
+            - name: PHOENIX_ALLOW_EXTERNAL_RESOURCES
+              value: "false"
+            - name: PHOENIX_ALLOWED_SANDBOX_PROVIDERS
+              value: NONE
+            - name: PHOENIX_ALLOWED_PROVIDERS
+              value: NONE
+            - name: PHOENIX_ENABLE_MCP_SERVER
+              value: "false"
+            - name: PHOENIX_WORKING_DIR
+              value: /data
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          startupProbe: # 처음에는 DB 표를 만드느라 오래 걸린다. 5분까지 기다린다
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 30
+          # 자리값이다. 띄운 뒤 실제 사용량을 보고 고친다
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

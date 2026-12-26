@@ -1,0 +1,19 @@
+# Phoenix(LLM 추적). 에이전트가 보낸 추적을 Aurora의 DB phoenix에 저장하고 화면으로 보여 준다. 설명은 README.md.
+# 아직 Argo CD Application이 없어 배포되지 않는다. 버전이 정해지면 다이제스트를 넣고 argocd/apps/phoenix.yaml을 더한다.
+# 네임스페이스가 둘(observability, venfit-agent)이라 여기서 한꺼번에 정하지 않고 자원마다 적는다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/name: phoenix
+      app.kubernetes.io/part-of: venfit
+    includeSelectors: true
+    includeTemplates: true
+resources:
+  - deployment.yaml
+  - service.yaml
+  - external-secrets.yaml
+images: # 버전은 아직 정하지 않았다. 0으로 채운 값은 자리 표시다. 정하면 그 버전의 다이제스트로 바꾼다
+  - name: phoenix
+    newName: docker.io/arizephoenix/phoenix
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
