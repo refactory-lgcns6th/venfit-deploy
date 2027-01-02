@@ -62,7 +62,7 @@
 | `observability` | `venfit-customer-a/phoenix` | `phoenix`(위와 같음) |
 | `venfit-erp` | `venfit-customer-a/erp` | `erp` |
 | `venfit-crawl` | `venfit-customer-a/web-search` | `web-search` |
-| `observability` | `venfit-customer-a/slack` | `slack` |
+| `observability` | `venfit-customer-a/slack` | `slack`(Falco 경보용 Slack 수신 웹훅, 키 `webhook-url`) |
 | `observability` | `venfit-customer-a/grafana-db` | `grafana-db`(키 `username`, `password`, `host`, `port`, `dbname`) |
 | `argocd` | `venfit-customer-a/slack-deploy` | `argocd-notifications-secret`(Argo CD 배포 알림 봇 토큰 `slack-token`. 트리거·채널은 venfit-infra-customer `eks_addons.tf`) |
 | `cicd` | `venfit-customer-a/github-deploy` | `github-deploy`(키 `appID`, `privateKey`, `owner`. 넣는 법은 venfit-infra-customer `docs/ci-build.md`) |
@@ -99,10 +99,11 @@
 | `elastic` | 이 레포 `observability/elastic/` (ECK 3.6.0이 관리, 오퍼레이터는 인프라) | Elasticsearch 9.6.0 3노드(영역마다 1, 2Gi, gp3 20Gi, nori) + Kibana. 운영 로그 데이터 스트림 `logs-venfit-*` 30일, 매일 스냅샷 S3 `es-snapshots`(IRSA `es-snapshot`, 30일). 업체 검색 인덱스(2단계)도 여기 |
 | `grafana` | grafana 15.1.0 (grafana-community) | 화면. Elasticsearch(로그), CloudWatch(IRSA `grafana`), Aurora(모델 비용, 읽기 전용 계정 `grafana-db`). 관리자는 `grafana-admin` 비밀 값 |
 | `fluent-bit` | fluent-bit 0.59.0 (fluent) | 노드마다 컨테이너 로그를 Elasticsearch(`logs-venfit-k8s`)로 보낸다. 보내기 전에 `Authorization`·`Cookie`와 토큰·client secret·비밀번호 값을 `***`로 가린다(시험 `scripts/test_log_mask.sh`) |
-| `falco` | falco 9.2.2 (falcosecurity) | 실행 중 위협 탐지(modern eBPF). 결과는 로그로 Elasticsearch에 |
+| `falco` | falco 9.2.2 (falcosecurity) | 실행 중 위협 탐지(modern eBPF). 결과는 로그로 Elasticsearch에, 경고(Warning) 이상은 Falcosidekick이 Slack에도 |
 | `trivy-operator` | trivy-operator 0.39.0 (aquasecurity) | 이미지 취약점·설정·권한 점검. 결과는 쿠버네티스 자원 |
 
 - 모두 우선순위 `venfit-platform`. 노드가 작아(t3.large) 캐시·테스트 파드는 끄고, 점검 작업은 한 번에 하나만 돈다.
+- **Falco 경보**: Slack에는 규칙 이름, 파드, 노드만 간다. 실행한 명령에는 비밀번호가 들어 있을 수 있어 뺐고, Kibana에서 본다. 비밀 값 `slack`이 없으면 `falco-falcosidekick` 파드만 기다리고 탐지는 그대로 돈다. 주소를 바꾸면 `kubectl -n observability rollout restart deploy/falco-falcosidekick`을 한 번 한다. 정상 동작이 자꾸 걸리면 `argocd/apps/falco.yaml`의 `customRules`에 예외를 더한다.
 - 화면을 볼 팀원의 권한은 `observability-viewers.yaml`(그룹 `venfit-observability-viewers`)이다. 이 네임스페이스의 port-forward만 되고 비밀 값·로그·`exec`은 안 된다. 접속 준비는 venfit-infra-customer README "관측 화면 보기"를 따른다.
 - Grafana 화면: `kubectl -n observability port-forward svc/grafana 3000:80`
 - **모델 비용 대시보드**: 설정은 `argocd/apps/grafana.yaml`에 있다(Grafana는 영구 저장이 없어 화면에서 고친 것은 남지 않는다). venfit-infra-customer README의 SQL로 계정 `venfit_grafana_ro`를 만든 뒤부터 숫자가 나온다. 그 전에는 이 대시보드만 오류이고 나머지 화면은 그대로다. Grafana가 뜬 뒤에 Secret `grafana-db`가 생겼으면 `kubectl -n observability rollout restart deploy/grafana`를 한 번 한다.
