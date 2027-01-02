@@ -4,7 +4,7 @@
 #   2) platform/overlays/*, apps/*, observability/* (kustomization.yaml이 있는 폴더)를 렌더
 #   3) 렌더 결과와 argocd/ 를 쿠버네티스 형식(kubeconform)으로 검사
 #   4) 평문 Secret이 없는지 (비밀 값은 ExternalSecret으로만)
-#   5) 업무 파드 규칙(scripts/check_rules.py, PyYAML 필요): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지, 네트워크 정책의 격리 라벨
+#   5) 업무 파드 규칙(scripts/check_rules.py, PyYAML 필요): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지
 #   6) Neo4j 이미지가 versions.env와 같은지  7) 그래프 변경분 검사기 시험(apps/neo4j/tests)
 #   8) 이미지 변경 PR 스크립트 시험(scripts/test_open_image_pr.sh)  9) 업무 표 SQL 스크립트 시험(scripts/test_db_sql.py)
 #  10) Elasticsearch 처음 설정 Job 시험(scripts/test_setup_job.py)

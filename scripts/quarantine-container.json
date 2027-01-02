@@ -1,0 +1,8 @@
+{
+  "securityContext": {
+    "runAsUser": 0,
+    "runAsNonRoot": false,
+    "allowPrivilegeEscalation": false,
+    "capabilities": {"drop": ["ALL"], "add": ["NET_ADMIN"]}
+  }
+}

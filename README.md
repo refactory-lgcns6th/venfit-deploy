@@ -93,18 +93,20 @@
 - 대역(10.30.0.0/16, 10.40.0.0/16)은 venfit-infra-customer의 `vpc_cidr`, `onprem_cidr` 기본값이다. Keycloak 주소 10.40.0.10은 `demo_onprem.tf`의 `demo_onprem_ip`, 8443은 `keycloak_port`다. 바뀌면 같이 고친다.
 - 172.20.0.0/16과 10.100.0.0/16은 클러스터 서비스 주소 대역이다. EKS가 둘 중 하나를 고르므로 에이전트, PDF 변환, 웹 탐색, Neo4j, Jenkins 빌드·푸시 파드의 바깥 443에서 둘 다 뺀다. 다른 대역을 쓰게 되면 같이 고친다.
 - 새 통신이 필요하면 이 파일에 규칙을 더하는 PR을 올린다. 정책이 없으면 막힌다.
-- `kube-system`, `external-secrets`, `elastic-system`에는 정책을 두지 않는다(인프라가 설치한 도구). 아래 격리도 여기서는 되지 않는다.
+- `kube-system`, `external-secrets`, `elastic-system`에는 정책을 두지 않는다(인프라가 설치한 도구).
 
 ### 파드 격리
 
-감염이 의심되는 파드는 지우지 않고 통신만 끊는다. 지우면 조사할 것이 없어진다. 평일 18:00에 노드가 꺼지면 격리한 파드도 사라지므로 그 전에 로그를 저장한다.
+감염이 의심되는 파드는 지우지 않고 통신만 끊는다. 지우면 조사할 것이 없어진다.
 
-1. `kubectl -n <네임스페이스> label pod <파드> venfit.io/quarantine=true`: 허용 정책에서 모두 빠져 들어오고 나가는 새 통신이 막힌다. 로그와 `exec`은 그대로 된다(Java 앱 이미지에는 셸이 없어 `exec`을 쓸 수 없다).
+1. `scripts/quarantine_pod.sh <네임스페이스> <파드>`: 그 파드 안의 네트워크 경로를 지워 들어오고 나가는 통신과 이미 열린 연결을 모두 끊는다. 끊기 전 연결 목록을 보여 주고, 끝에 `격리함`이 나와야 된 것이다.
 2. `kubectl -n <네임스페이스> label pod <파드> app.kubernetes.io/name-`: 서비스와 배포에서 빠지고 새 파드가 대신 뜬다(이 라벨로 파드를 고르는 앱만). StatefulSet(Neo4j 등)은 격리한 파드를 지워야 새 파드가 뜬다.
-3. 이미 열려 있던 연결은 남을 수 있다. `kubectl -n <네임스페이스> debug -it <파드> --image=busybox:1.38.0 -- netstat -tn`으로 연결을 보고, 남아 있으면 로그를 저장한 뒤 파드를 지운다.
-4. 조사가 끝나면 파드를 지운다.
+3. 로그와 필요한 파일을 저장한다. 평일 18:00에 노드가 꺼지면 격리한 파드도 사라진다. Java 앱 이미지에는 셸이 없어 `exec` 대신 `kubectl debug`를 쓴다.
+4. 조사가 끝나면 파드를 지운다. 격리는 되돌리지 않고, 잘못 격리했어도 파드를 지워 새로 띄운다.
 
-새 정책의 `podSelector`에도 `{key: venfit.io/quarantine, operator: DoesNotExist}`를 넣는다. 빠뜨리면 `check`가 실패한다.
+- 네트워크 정책으로는 파드 하나만 막을 수 없다. EKS는 [이름의 마지막 하이픈 앞부분이 같은 파드에 정책을 함께 적용한다](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html). 같은 이유로 2번 뒤에는 같은 노드의 같은 앱 파드에 다른 정책이 섞일 수 있으니 조사를 오래 끌지 않는다.
+- 파드가 떠 있는 노드와의 통신은 남긴다. 막으면 상태 확인이 실패해 컨테이너가 다시 시작되고 메모리가 사라진다.
+- 노드의 네트워크를 그대로 쓰는 파드(`hostNetwork`)는 스크립트가 거부한다. 노드 전체가 끊기기 때문이다.
 
 ## 관측·점검 도구 (`argocd/apps/`, 네임스페이스 `observability`)
 
@@ -135,7 +137,7 @@ PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌
 2. `platform/overlays/*`, `apps/*`(kustomization.yaml이 있는 폴더)가 렌더되는지(kustomize 5.8.3)
 3. 렌더 결과와 `argocd/`가 쿠버네티스 1.35 형식에 맞는지(kubeconform 0.8.0, Argo CD·External Secrets 형식 포함). 받은 형식 파일은 저장해 다시 쓰고, 내려받기 오류일 때만 3번까지 다시 해 본다
 4. 평문 `Secret`이 없는지(비밀 값은 `ExternalSecret`으로만)
-5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지, 네트워크 정책의 격리 라벨. 규칙은 [apps/README.md](apps/README.md)
+5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지. 규칙은 [apps/README.md](apps/README.md)
 6. Neo4j 이미지가 `versions.env`와 같은지
 7. 그래프 변경분 검사기 시험(`apps/neo4j/tests/check-delta.sh`)
 8. 이미지 변경 PR 스크립트 시험(`scripts/test_open_image_pr.sh`)
