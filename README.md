@@ -101,7 +101,7 @@
 |---|---|---|
 | `elastic` | 이 레포 `observability/elastic/` (ECK 3.6.0이 관리, 오퍼레이터는 인프라) | Elasticsearch 9.6.0 3노드(영역마다 1, 2Gi, gp3 20Gi, nori) + Kibana. 운영 로그 데이터 스트림 `logs-venfit-*` 30일, 매일 스냅샷 S3 `es-snapshots`(IRSA `es-snapshot`, 30일). 업체 검색 인덱스(2단계)도 여기 |
 | `grafana` | grafana 15.1.0 (grafana-community) | 화면. Elasticsearch(로그), CloudWatch(IRSA `grafana`), Aurora(모델 비용, 읽기 전용 계정 `grafana-db`). 관리자는 `grafana-admin` 비밀 값 |
-| `fluent-bit` | fluent-bit 0.59.0 (fluent) | 노드마다 컨테이너 로그를 Elasticsearch(`logs-venfit-k8s`)로 보낸다. 보내기 전에 `Authorization`·`Cookie`와 토큰·client secret 값을 `***`로 가린다(시험 `scripts/test_log_mask.sh`) |
+| `fluent-bit` | fluent-bit 0.59.0 (fluent) | 노드마다 컨테이너 로그를 Elasticsearch(`logs-venfit-k8s`)로 보낸다. 보내기 전에 `Authorization`·`Cookie`와 토큰·client secret·비밀번호 값을 `***`로 가린다(시험 `scripts/test_log_mask.sh`) |
 | `falco` | falco 9.2.2 (falcosecurity) | 실행 중 위협 탐지(modern eBPF). 결과는 로그로 Elasticsearch에 |
 | `trivy-operator` | trivy-operator 0.39.0 (aquasecurity) | 이미지 취약점·설정·권한 점검. 결과는 쿠버네티스 자원 |
 

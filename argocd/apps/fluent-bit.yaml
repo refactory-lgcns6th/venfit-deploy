@@ -33,16 +33,51 @@ spec:
           mask.lua: |
             -- 토큰과 비밀 값을 로그에 남기기 전에 ***로 가린다(작업 지시 v11).
             -- 1) JSON 로그: 이름이 아래 목록인 필드의 값을 통째로 바꾼다(대소문자, -와 _ 구분 없음, 안쪽 필드와 목록까지)
-            -- 2) 글로 된 로그: "Authorization: ...", "access_token=...", "client_secret":"..." 꼴과 Bearer 뒤의 값을 바꾼다
+            -- 2) 글로 된 로그: "Authorization: ...", "access_token=...", "client_secret":"...", "password=..." 꼴과 Bearer 뒤의 값을 바꾼다
             local MASK = "***"
             local KEYS = {}
             for _, k in ipairs({"authorization", "proxyauthorization", "cookie", "setcookie", "accesstoken",
-                                "refreshtoken", "idtoken", "subjecttoken", "clientsecret"}) do KEYS[k] = true end
+                                "refreshtoken", "idtoken", "subjecttoken", "clientsecret", "passwd"}) do KEYS[k] = true end
             local function norm(k) return (string.lower(k):gsub("[-_]", "")) end
+            -- db_password, newPassword처럼 앞에 말이 붙은 이름도 가린다
+            local function secret_key(k) k = norm(k); return KEYS[k] or k:find("password$") ~= nil end
+            -- 대소문자를 가리지 않는 패턴으로 바꾼다
+            local function ci(p) return (p:gsub("%a", function(c) return "[" .. c:upper() .. c:lower() .. "]" end)) end
 
             -- 줄 끝까지가 값인 헤더
-            local HEADERS = {"[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]", "[Cc][Oo][Oo][Kk][Ii][Ee]"}
-            local FIELDS = {"access[_-]?[Tt]oken", "refresh[_-]?[Tt]oken", "id[_-]?[Tt]oken", "subject[_-]?[Tt]oken", "client[_-]?[Ss]ecret"}
+            local HEADERS = {ci("authorization"), ci("cookie")}
+            local FIELDS = {ci("access[_-]?token"), ci("refresh[_-]?token"), ci("id[_-]?token"), ci("subject[_-]?token"), ci("client[_-]?secret"),
+                            ci("password"), ci("passwd")}
+
+            -- 이름 뒤 따옴표 안의 값을 닫는 따옴표까지 가린다. 값 안의 쉼표, 다른 따옴표, \" 도 값으로 본다.
+            -- 글 안에 든 JSON은 따옴표마다 앞에 \가 붙는다. 여는 따옴표와 \ 개수를 견줘 닫는 것을 찾고, 없으면 끝까지 가린다
+            local function mask_quoted(s, f)
+              local out, pos, pat = {}, 1, f .. '\\*["\']?%s*[:=]%s*(\\*)(["\'])'
+              while true do
+                local _, open, slash, q = s:find(pat, pos)
+                if not open then break end
+                local n, at, close = #slash, open + 1, nil
+                repeat
+                  local e, m = s:find(q, at, true), 0
+                  while e and e - m > at and s:byte(e - m - 1) == 92 do m = m + 1 end -- 따옴표 앞의 \ 개수
+                  if e and (m < n or m % (2 * (n + 1)) == n) then close = e - math.min(m, n) end
+                  at = (e or 0) + 1
+                until close or not e
+                out[#out + 1] = s:sub(pos, open)
+                if close ~= open + 1 then out[#out + 1] = MASK end -- 빈 값은 그대로 둔다
+                pos = close or #s + 1
+                if not close then break end
+              end
+              return table.concat(out) .. s:sub(pos)
+            end
+
+            local BEARER = ci("bearer")
+            -- 따옴표 없는 값을 가린다. "Bearer"로 끝나면 그 낱말은 남겨야 뒤의 토큰을 마지막 규칙이 가린다
+            local function mask_plain(name, value)
+              local head, bearer = value:match("^(.-)(" .. BEARER .. ")$")
+              if not bearer then return name .. MASK end
+              return name .. (head ~= "" and MASK or "") .. bearer
+            end
 
             local function mask_text(s)
               local out = s
@@ -53,9 +88,12 @@ spec:
                 out = out:gsub("(" .. h .. '%s*[:=]%s*)([^%s"\'\\%[][^"\'\\%],\r\n]*)', "%1" .. MASK)
               end
               for _, f in ipairs(FIELDS) do
-                out = out:gsub("(" .. f .. '\\?["\']?%s*[:=]%s*\\?["\']?)([^%s"\'\\&,;}%]]+)', "%1" .. MASK)
+                out = mask_quoted(out, f)
+                out = out:gsub("(" .. f .. '\\*["\']?%s*[:=]%s*\\*)([^%s"\'\\&,;}%]]+)', mask_plain)
               end
-              out = out:gsub("([Bb][Ee][Aa][Rr][Ee][Rr]%s+)[%w%-%._~%+/=]+", "%1" .. MASK)
+              local n
+              repeat out, n = out:gsub(BEARER .. "%s+(" .. BEARER .. "%s)", "%1") until n == 0 -- "Bearer Bearer 토큰"
+              out = out:gsub("(" .. BEARER .. "%s+)[%w%-%._~%+/=]+", "%1" .. MASK)
               return out
             end
 
@@ -63,7 +101,7 @@ spec:
               local changed = false
               if depth > 8 then return false end
               for k, v in pairs(t) do
-                if type(k) == "string" and KEYS[norm(k)] then
+                if type(k) == "string" and secret_key(k) then
                   if v ~= MASK then t[k] = MASK; changed = true end
                 elseif type(v) == "table" then
                   if not (depth == 0 and k == "kubernetes") and walk(v, depth + 1) then changed = true end
