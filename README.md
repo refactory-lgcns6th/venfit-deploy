@@ -115,7 +115,7 @@
 ## 자동 검사
 
 PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌린다. 클러스터에는 접속하지 않는다.
-**main은 PR로만 바뀐다.** 자동 검사 `check`, `pr-rules`와 리뷰 승인 1명이 필수이고, 리뷰 대화를 모두 해결해야 병합할 수 있다.
+**main은 PR로만 바뀐다.** 자동 검사 `check`, `pr-rules`, `self-review`와 리뷰 승인 1명이 필수이고, 리뷰 대화를 모두 해결해야 병합할 수 있다.
 
 1. 비밀 값 파일(`.env`, `*.tfvars`, `*.tfstate`)이 없는지
 2. `platform/overlays/*`, `apps/*`(kustomization.yaml이 있는 폴더)가 렌더되는지(kustomize 5.8.3)
