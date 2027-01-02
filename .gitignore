@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+# local/stack.py가 만드는 업무 표 SQL(공개하지 않음)
+local/.sql/
+__pycache__/
+*.tfvars
+*.tfstate
+.DS_Store
+.claude/settings.local.json
+.claude/worktrees/

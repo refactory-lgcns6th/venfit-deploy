@@ -1,0 +1,4 @@
+# 컨테이너 안에서 도는 스크립트. Windows에서 받아도 줄바꿈이 바뀌면 안 된다
+*.sh text eol=lf
+*.pl text eol=lf
+versions.env text eol=lf
