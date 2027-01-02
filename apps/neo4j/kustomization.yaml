@@ -1,0 +1,25 @@
+# Neo4j Community 읽기 전용 사본 3개(작업 지시 v10). 설명은 README.md, 배포는 argocd/apps/neo4j.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: venfit-app
+# includeSelectors를 쓰지 않는다: 네트워크 정책의 상대편(kube-dns, 백엔드) 선택자에도 이 라벨을 붙여 DNS와 조회가 막힌다
+labels:
+  - pairs:
+      app.kubernetes.io/name: neo4j
+      app.kubernetes.io/part-of: venfit
+    includeTemplates: true
+resources:
+  - statefulset.yaml
+  - service.yaml
+  - pdb.yaml
+  - network-policy.yaml
+configMapGenerator:
+  - name: neo4j-scripts # 내용이 바뀌면 이름 끝 해시가 바뀌어 파드가 하나씩 다시 뜬다
+    files:
+      - scripts/fetch.sh
+      - scripts/graph-init.sh
+      - scripts/check-delta.pl
+      - scripts/ready.sh
+  - name: neo4j-graph
+    literals:
+      - GRAPH_BUCKET=venfit-customer-a-mirror-ACCOUNT_ID # README "처음 연결하는 순서" 1번에서 바꾼다
