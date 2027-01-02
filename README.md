@@ -1,9 +1,6 @@
-# venfit-deploy-v2
+# venfit-deploy
 
-사내 설치형 벤핏의 배포 설정(GitOps). 기존 [venfit-deploy](https://github.com/refactory-lgcns6th/venfit-deploy)의 내용을 PR로 나눠 검토받고 승인받으며 옮기는 레포.
-
-- 작업 규칙: [AGENTS.md](AGENTS.md)
-- 이관이 끝날 때까지 실제 기준은 기존 레포임
+작업 규칙: [AGENTS.md](AGENTS.md)
 
 **사내 설치형 벤핏의 배포 설정 레포**(공개). Argo CD가 이 레포를 지켜보다가, 여기 적힌 대로 고객사 EKS에 앱을 올린다(GitOps).
 
@@ -147,9 +144,3 @@ kubectl kustomize platform/overlays/customer-a
 - 앱별 배포 설정(`apps/`), Phoenix(LLM 추적) 켜기
 - 네트워크 정책 포트 좁히기(앱 포트가 정해진 뒤)
 - 그래프 동기화 작업(`apps/graph-sync`): 앱 이미지가 나오면 다이제스트를 넣고 `suspend: false`
-
-## 기준 레포를 바꿀 때 챙길 것
-
-- `argocd/`의 `repoURL`과 `scripts/open_image_pr.sh`의 레포 이름: 기존 레포를 가리킴
-- Jenkins의 GitHub 앱: 새 레포에 PR을 올릴 권한이 필요함
-- 바꾸는 순간부터 이 레포의 `main`이 실제로 배포됨. 내용이 기존 레포와 같은지 먼저 비교함

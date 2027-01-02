@@ -4,16 +4,14 @@
 
 ## 이 레포
 
-사내 설치형 벤핏의 배포 설정(GitOps). Argo CD가 `main`을 보고 고객사 EKS에 앱을 올리므로 머지가 곧 배포임. 앱 코드·이미지 빌드는 각 앱 레포, AWS 자원은 venfit-infra-customer-v2가 맡음.
+사내 설치형 벤핏의 배포 설정(GitOps). Argo CD가 `main`을 보고 고객사 EKS에 앱을 올리므로 머지가 곧 배포임. 앱 코드·이미지 빌드는 각 앱 레포, AWS 자원은 venfit-infra-customer가 맡음.
 
-- **이관 중:** 기존 `venfit-deploy`의 내용을 기능 단위 PR로 나눠 옮김. 한 PR에 통째로 올리지 않음. 옮긴 PR에는 기존 레포의 파일 경로와 커밋을 적고, 달라진 점이 있으면 이유를 적음.
 - PR 검사 `check`가 `scripts/check.sh`를 돌림(렌더, 쿠버네티스 형식, 평문 Secret, 파드 규칙). 앱 배포 규칙은 `apps/README.md`를 따름.
 - 공개 레포. 비밀 값, `.env`, `*.tfvars`, `*.tfstate`, 평문 `Secret`을 커밋하지 않음. 비밀 값은 `ExternalSecret`으로만 가져옴.
-- 네임스페이스·서비스 계정·비밀 값 이름은 venfit-infra-customer-v2와 같아야 함. 바꾸면 두 레포에 PR을 따로 올리고 서로 링크함. 먼저 머지할 쪽을 본문에 적음.
+- 네임스페이스·서비스 계정·비밀 값 이름은 venfit-infra-customer와 같아야 함. 바꾸면 두 레포에 PR을 따로 올리고 서로 링크함. 먼저 머지할 쪽을 본문에 적음.
 - 새 통신은 `platform/overlays/customer-a/network-policies.yaml`에 규칙을 더하는 PR로만 엶.
-- 시연 Keycloak realm은 sso 레포에 있음. 노트북이 받는 커밋은 `versions.env`의 `SSO_REF`이고, venfit-infra-customer-v2의 `demo_realm_git_ref`와 함께 바꿈. 로그인·권한이 바뀌므로 계약 변경 이슈로 백엔드·프론트·ERP 어댑터 담당 OK를 받음.
+- 시연 Keycloak realm은 sso 레포에 있음. 노트북이 받는 커밋은 `versions.env`의 `SSO_REF`이고, venfit-infra-customer의 `demo_realm_git_ref`와 함께 바꿈. 로그인·권한이 바뀌므로 계약 변경 이슈로 백엔드·프론트·ERP 어댑터 담당 OK를 받음.
 - Jenkins가 올리는 이미지 변경 PR(`jenkins/<앱>-image`)은 이슈·템플릿·셀프 리뷰 없이 올라옴. `check` 통과와 승인 1명은 똑같이 필요함. 이 브랜치에 직접 커밋하지 않음.
-- 이관이 끝나 Argo CD가 보는 레포를 바꾸기로 정하기 전에는 기존 레포가 배포 기준임. 여기에 머지해도 배포되지 않음.
 - PR의 "확인 방법"에 바뀐 매니페스트를 렌더해 기존과 비교한 결과를 적음. 지워지는 자원은 이름과 이유를 적음.
 - 셀프 리뷰와 PR 검토에서 꼭 볼 것: 지워지거나 다시 만들어지는 자원(특히 저장소가 붙은 것), 네트워크 정책이 열어 주는 범위, 권한(RBAC·IRSA), 자원 requests·limits, 이미지 다이제스트 고정, 되돌리는 방법.
 - 아래 "공통 구현 규칙"은 앱 코드 기준. 이 레포의 매니페스트는 그 규칙이 지켜지게 하는 쪽임.
