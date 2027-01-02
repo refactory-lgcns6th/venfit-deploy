@@ -1,0 +1,42 @@
+# 블루/그린 전환 전 평가: 평가 세트 Job이 미리보기 서비스에 질문을 보내고, 기준을 넘으면 0으로 끝난다(아니면 실패 → 전환 안 함).
+# 평가 세트와 기준은 에이전트 팀이 정한다(1월 초). Job도 업무 파드 규칙(우선순위, 라벨, 자원, 보안)을 따른다.
+# 출처: https://argoproj.github.io/argo-rollouts/analysis/job/
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: eval-set
+spec:
+  args:
+    - name: preview-url
+    - name: eval-image
+  metrics:
+    - name: eval-set
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 1800
+            template:
+              metadata:
+                labels:
+                  venfit.io/tier: business
+              spec:
+                restartPolicy: Never
+                priorityClassName: venfit-business
+                automountServiceAccountToken: false
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 10001
+                  runAsGroup: 10001
+                  seccompProfile: {type: RuntimeDefault}
+                containers:
+                  - name: eval
+                    image: "{{ args.eval-image }}"
+                    args: ["--target", "{{ args.preview-url }}"] # 바꿀 곳: 평가 실행기 인자
+                    resources:
+                      requests: {cpu: 100m, memory: 256Mi}
+                      limits: {memory: 512Mi}
+                    securityContext:
+                      readOnlyRootFilesystem: true
+                      allowPrivilegeEscalation: false
+                      capabilities: {drop: [ALL]}
