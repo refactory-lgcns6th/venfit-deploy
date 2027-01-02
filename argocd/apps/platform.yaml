@@ -1,0 +1,18 @@
+# 공통 바탕: 네임스페이스, 서비스 계정(IRSA), 네임스페이스별 SecretStore
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/refactory-lgcns6th/venfit-deploy.git
+    targetRevision: main
+    path: platform/overlays/customer-a
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: false # 네임스페이스를 지우면 안의 앱이 모두 지워지므로 자동 삭제는 끈다
+      selfHeal: true

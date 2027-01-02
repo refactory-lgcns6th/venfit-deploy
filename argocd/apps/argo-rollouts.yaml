@@ -1,0 +1,32 @@
+# 카나리·블루/그린 배포 컨트롤러(배포 계획서 12/18판: 웹·백엔드는 카나리, 에이전트는 블루/그린).
+# 차트: argoproj/argo-helm argo-rollouts 2.44.1 (앱 v1.11.0). CRD(Rollout, AnalysisTemplate 등)도 차트가 넣는다.
+# values: https://github.com/argoproj/argo-helm/blob/argo-rollouts-2.44.1/charts/argo-rollouts/values.yaml
+# 네임스페이스는 argocd(인프라가 만든다). 화면(dashboard)은 쓰지 않는다: kubectl argo rollouts 플러그인이나 Argo CD 화면으로 본다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-rollouts
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    targetRevision: 2.44.1
+    helm:
+      valuesObject:
+        controller:
+          replicas: 1 # 노드가 작아(t3.large) 하나만. 멈춰도 돌던 파드는 그대로 돈다(새 배포만 멈춘다)
+          priorityClassName: venfit-platform
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+        dashboard:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions:
+      - ServerSideApply=true # CRD가 커서 일반 apply의 주석 크기 제한을 넘는다
