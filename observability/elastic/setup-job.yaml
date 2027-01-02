@@ -44,7 +44,7 @@ spec:
           args:
             - |
               set -euo pipefail
-              es() { curl -sS --fail-with-body --cacert /es-ca/ca.crt -u "elastic:${ES_PASSWORD}" -H 'Content-Type: application/json' "https://venfit-logs-es-http:9200$@"; echo; }
+              es() { curl -sS --fail-with-body --cacert /es-ca/ca.crt -u "elastic:${ES_PASSWORD}" -H 'Content-Type: application/json' "https://venfit-logs-es-http:9200$@" && echo; } # curl이 실패하면 실패를 돌려준다
               es /_cluster/health?wait_for_status=yellow\&timeout=60s
               es /_index_template/logs-venfit -X PUT -d '{
                 "index_patterns": ["logs-venfit-*"], "data_stream": {}, "priority": 500,
