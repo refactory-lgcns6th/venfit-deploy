@@ -1,0 +1,27 @@
+# 노트북 개발용 Neo4j 1개(작업 지시 v10 PR B). 고객사·중앙과 같은 버전(../versions.env).
+# 로컬은 쓰기 가능하고 브라우저(7474)와 bolt(7687)를 연다. 내 컴퓨터에서만 붙을 수 있다(127.0.0.1).
+#
+#   cp local/.env.example local/.env      # NEO4J_PASSWORD를 채운다(8자 이상). .env는 커밋하지 않는다
+#   docker compose --env-file versions.env --env-file local/.env -f local/compose.yaml up -d --wait
+name: venfit-local
+services:
+  neo4j:
+    image: neo4j:${NEO4J_VERSION:?versions.env를 함께 넘긴다}@${NEO4J_DIGEST:?versions.env를 함께 넘긴다}
+    ports:
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:?local/.env를 채운다}/${NEO4J_PASSWORD:?local/.env를 채운다}
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+      NEO4J_dbms_usage__report_enabled: "false"
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7687 4<>/dev/tcp/127.0.0.1/7474"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+volumes:
+  neo4j-data:
