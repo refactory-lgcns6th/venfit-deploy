@@ -1,0 +1,57 @@
+# 관리자가 화면에서 요청한 동기화(API 명세 U-102)를 확인해 처리한다. 대기 요청이 없으면 중앙에 접속하지 않고 끝난다.
+# 하는 일과 이미지는 cronjob.yaml과 같다. 파드 설정을 고칠 때는 두 파일을 함께 고친다.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mirror-requests
+spec:
+  suspend: true # 앱 이미지가 아직 없다. 이미지 다이제스트를 넣는 PR에서 false로 바꾼다
+  # 매시 0분과 15~55분에 5분마다. 정기 실행(10분)이 대기 요청도 처리하므로 5분과 10분은 비운다.
+  # 5분에 시작한 작업이 길어지면 그 시간의 정기 실행이 잠금을 얻지 못해 건너뛴다
+  schedule: "0,15-55/5 9-17 * * 1-5"
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120 # 늦으면 다음 차례에 맡긴다
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0 # 다시 시도한 파드는 대기 요청이 없어 성공으로 끝난다. 실패가 가려지지 않게 한 번만 돌린다
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            venfit.io/tier: business
+        spec:
+          priorityClassName: venfit-business
+          serviceAccountName: mirror
+          automountServiceAccountToken: false # 쿠버네티스 API를 부르지 않는다
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: mirror
+              image: mirror
+              env:
+                - {name: BUNDLE_PUBLIC_KEY_FILE, value: /etc/venfit/bundle/public_key.pem}
+                - {name: MIRROR_PENDING_ONLY, value: "true"} # 대기 요청만 처리한다
+              envFrom:
+                - configMapRef: {name: mirror-bundle-verify}
+                - secretRef: {name: central} # api_url, customer_id, customer_key
+                - secretRef: {name: mirror-db} # SPRING_DATASOURCE_*
+              resources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {memory: 512Mi}
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+                - {name: bundle-key, mountPath: /etc/venfit/bundle, readOnly: true}
+          volumes:
+            - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+            - name: bundle-key
+              configMap: {name: mirror-bundle-public-key}
