@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crawler
+spec:
+  replicas: 1 # 상태가 없어 늘려도 된다. 2개 이상이면 영역 분산과 중단 예산을 더한다(apps/_template)
+  revisionHistoryLimit: 3
+  template:
+    metadata:
+      labels:
+        # Jenkins(cicd)가 이 라벨이 있는 노드를 피한다. 업무 파드에 꼭 단다
+        venfit.io/tier: business
+    spec:
+      priorityClassName: venfit-business
+      serviceAccountName: default # AWS 권한이 없다. 비밀 값은 Tavily 키 하나뿐이다(배포 전용 키, README "비밀 값")
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30 # 앱은 25초 안에 읽던 것을 끝낸다
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: app
+          image: crawler
+          ports:
+            - name: http
+              containerPort: 8092
+          env:
+            - name: TZ
+              value: Asia/Seoul
+            # 웹 검색(T-11). Secret web-search가 없거나 키가 없어도 파드는 뜨고 검색만 503으로 답한다. 페이지 읽기(T-12)는 그대로
+            - name: TAVILY_API_KEY
+              valueFrom:
+                secretKeyRef: {name: web-search, key: api_key, optional: true}
+          # 팀 공통 규칙: /readyz는 요청을 받을 준비가 됐는지, /healthz는 살아 있는지
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          # 한도는 앱의 동시 처리 수(읽기+검색 8개, 글 뽑기는 한 번에 하나)에 맞춘다. 앱을 바꾸면 같이 고친다(README "크기")
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
