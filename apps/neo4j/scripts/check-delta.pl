@@ -21,10 +21,11 @@ sub check {
   return "유니코드 이스케이프(\\u). 따옴표를 숨길 수 있다" if $s =~ /\\[uU]/;
   $s =~ s/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/ 0 /g;
   return "닫히지 않은 문자열" if $s =~ /['"\\]/;
+  $s =~ s/(?<![\w.])\d+(?:\.\d+)?[eE][+-]?\d+(?!\w)/ 0 /g;   # 지수 표기 숫자(1e-05)
   return "문장 끝에 ;가 없다" unless $s =~ s/;\s*$//;
   return "한 줄에 문장이 둘 이상" if $s =~ /;/;
   return "주석" if $s =~ m{//|/\*};
-  return "허용하지 않는 기호 $&" if $s =~ /[|&!%\$*^~?@#]/;
+  return "허용하지 않는 기호 $&" if $s =~ m{[^\w \t(){}\[\]<>=+\-.,:/]};
 
   if ($s =~ /^\s*CREATE\b/i) {
     my $on = qr/ON\s*\(\s*\w+\.\w+(?:\s*,\s*\w+\.\w+)*\s*\)/;
@@ -38,12 +39,16 @@ sub check {
   }
   return "MATCH, MERGE, CREATE INDEX로 시작해야 한다" unless $s =~ /^\s*(?:MATCH|MERGE)\b/i;
   $s =~ s/\bON\s+(?:CREATE|MATCH)\s+SET\b/ SET /gi;
-  return "DELETE는 DETACH DELETE만" if $s =~ /(?<!DETACH)\s+DELETE\b/i;
-
-  $s =~ s/\.\s*[^\W\d]\w*//g;                 # n.속성
+  return "함수 호출 $&" if $s =~ /\.\s*[^\W\d]\w*\s*\(/;
+  $s =~ s/\.\s*[^\W\d]\w*/ 0 /g;              # n.속성. 빈칸만 남기면 detach.x DELETE가 DETACH DELETE로 보인다
   $s =~ s/([{,]\s*)[^\W\d]\w*\s*:/$1/g;       # {속성: 값}
+  return "IS는 IS NULL, IS NOT NULL만" if $s =~ /\bIS\b(?!\s+(?:NOT\s+)?NULL\b)/i;
+  (my $rest = $s) =~ s/\bDETACH\s+DELETE\b//gi;
+  return "DELETE는 DETACH DELETE만" if $rest =~ /\bDELETE\b/i;
   return "종류 없는 관계" if $s =~ /--|-\s*\[\s*(?:\]|\{)/;
   return "라벨 없는 노드" if $s =~ /\(\s*(?:\)|\{)/;
+  # 절 이름을 변수로 쓰면 아래의 라벨 검사를 피할 수 있다. NOT·NULL·TRUE·FALSE는 괄호 친 식의 첫 낱말로는 쓸 수 있다
+  return "예약어를 변수 이름으로 씀" if $s =~ /[(\[]\s*(?:MATCH|MERGE|SET|DETACH|DELETE|WHERE|AND|OR|IS)\b|(?:\(|-\s*\[)\s*(?:NOT|NULL|TRUE|FALSE)\s*(?:[)\]{]|WHERE\b)/i;
   my (%declared, %named);
   while ($s =~ /[\(\[]\s*([^\W\d]\w*)/g) { $declared{$1} = 1 }
   while ($s =~ /\[\s*(\w*)\s*:\s*(\w+)/g) { return "스키마에 없는 관계 $2" unless $type{$2}; $named{$1} = 1 }
