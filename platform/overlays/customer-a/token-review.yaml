@@ -1,0 +1,10 @@
+# 백엔드가 에이전트의 서비스 계정 토큰을 확인한다(TokenReview, 작업 지시 v11).
+# system:auth-delegator는 TokenReview와 SubjectAccessReview를 만드는 권한만 있다. 다른 권한은 주지 않는다.
+# https://kubernetes.io/docs/reference/access-authn-authz/rbac/#other-component-roles
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: venfit-backend-token-review
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: system:auth-delegator}
+subjects:
+  - {kind: ServiceAccount, name: backend, namespace: venfit-app}

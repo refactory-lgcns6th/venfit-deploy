@@ -1,0 +1,25 @@
+# 관측 화면(Grafana·Kibana·Phoenix)을 보는 팀원. observability 네임스페이스의 port-forward만 연다.
+# 그룹에 누가 들어가는지는 venfit-infra-customer의 eks_viewer_principal_arns(EKS 접근 항목)로 정한다. 그룹 이름을 바꾸면 두 레포를 함께 고친다.
+# secrets, pods/exec, pods/log는 주지 않는다. port-forward는 이 네임스페이스의 모든 파드에 닿으므로 화면마다 로그인이 있어야 한다.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: observability-viewers
+  namespace: observability
+rules:
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/portforward]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: observability-viewers
+  namespace: observability
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: observability-viewers}
+subjects:
+  - {kind: Group, name: venfit-observability-viewers, apiGroup: rbac.authorization.k8s.io}
