@@ -18,8 +18,9 @@
 #   venfit-erp → 온프레미스(ERP·메일)
 #   백엔드 파드 → 온프레미스 IdP(Keycloak 8443, 로그인·토큰 교환)
 #   웹 탐색을 뺀 업무 네임스페이스 → observability(추적·로그)
+#   cicd·argocd는 다른 네임스페이스에서 받지 않는다. Argo Rollouts 컨트롤러만 observability의 Elasticsearch(9200)로 나간다
 
-# ---------- 1·2. 모든 업무 네임스페이스 공통 ----------
+# ---------- 1·2. 공통 ----------
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -44,6 +45,16 @@ spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: default-deny, namespace: observability}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: cicd}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: argocd}
 spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
 ---
 apiVersion: networking.k8s.io/v1
@@ -310,4 +321,75 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: elastic-system}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
           podSelector: {matchLabels: {app.kubernetes.io/name: argo-rollouts}}
+      ports: [{protocol: TCP, port: 9200}]
+---
+# Jenkins 컨트롤러: 같은 네임스페이스의 빌드 파드에서만 받는다(8080, 50000). 화면은 port-forward로 본다.
+# 쿠버네티스 API와 바깥(GitHub, 플러그인)은 443으로 나간다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jenkins-controller, namespace: cicd}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: jenkins-controller}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 50000}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# 빌드·푸시 파드: 앱 레포의 코드를 실행한다. 컨트롤러와 바깥 443(레지스트리, ECR, S3, GitHub)으로만 나간다.
+# 바깥 80은 닫는다. 이미지 빌드에서 http 저장소를 쓰면 막힌다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jenkins-build, namespace: cicd}
+spec:
+  podSelector:
+    matchExpressions: [{key: app.kubernetes.io/component, operator: NotIn, values: [jenkins-controller]}]
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: jenkins-controller}}}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 50000}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.30.0.0/16, 10.40.0.0/16, 172.20.0.0/16, 10.100.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# Argo CD·Argo Rollouts: 같은 네임스페이스에서만 받는다. 화면은 port-forward로 본다.
+# 쿠버네티스 API와 바깥(GitHub, Helm 저장소, Slack)은 443으로 나간다.
+# Argo CD 차트가 만드는 정책은 venfit-infra-customer에서 끈다. 켜져 있으면 화면 서버가 모든 곳에 열린다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: argocd-traffic, namespace: argocd}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# 카나리 오류율 조회. 받는 쪽은 위 allow-to-elasticsearch
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rollouts-to-elasticsearch, namespace: argocd}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: argo-rollouts}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+          podSelector: {matchLabels: {elasticsearch.k8s.elastic.co/cluster-name: venfit-logs}}
       ports: [{protocol: TCP, port: 9200}]
