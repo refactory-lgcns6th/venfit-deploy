@@ -1,0 +1,21 @@
+# 앱 묶음(app of apps). 처음 한 번만 사람이 적용한다:
+#   kubectl apply -n argocd -f argocd/root.yaml
+# 그다음부터는 argocd/apps/ 에 Application 파일을 더하면 Argo CD가 알아서 등록한다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: venfit-root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/refactory-lgcns6th/venfit-deploy.git
+    targetRevision: main
+    path: argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
