@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""공개하지 않는 업무 표 SQL을 백엔드가 읽을 쿠버네티스 Secret으로 넣는다. 배포하는 사람이 실행한다.
+
+  python scripts/db_sql.py --context <클러스터> <DB 설계 폴더>            무엇이 들어갈지 보기만 한다
+  python scripts/db_sql.py --context <클러스터> <DB 설계 폴더> --apply    넣는다
+
+폴더에서 02_*.sql, 03_*.sql, 04_*.sql(필수, DB v6.0)과 05_*.sql부터의 추가 파일을 읽는다. 01(중앙 DB)은 쓰지 않는다.
+이미 넣은 파일이 바뀌거나 빠지면 멈춘다. Flyway는 적용한 파일이 달라지면 백엔드를 띄우지 않는다.
+"""
+import argparse
+import base64
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+NAMESPACE, SECRET = "venfit-app", "backend-db-sql"  # apps/backend/rollout.yaml의 볼륨 db-sql과 같은 이름
+# venfit-backend .github/scripts/db-sql.sh와 같은 이름. 바꾸면 이미 적용한 DB에서 백엔드가 뜨지 않는다
+NAMES = {"02": "V202612290001__temp_mirror_v60.sql", "03": "V202612290002__temp_business_v60.sql",
+         "04": "V202612290003__temp_login_v60.sql"}
+VERSION = re.compile(r"-- Venfit DB v6\.0(\s|$)")  # 02~04의 첫 줄. DB 판이 바뀌면 위의 이름과 함께 바꾼다
+
+
+def migrations(folder):
+    """DB 설계 폴더의 SQL을 {Flyway 파일 이름: 내용}으로 돌려준다."""
+    found = {}
+    for path in sorted(Path(folder).glob("[0-9][0-9]_*.sql")):
+        number = path.name[:2]
+        if number < "02":
+            continue
+        if number in found:
+            raise ValueError(f"{number}_*.sql이 둘 이상이다: {found[number].name}, {path.name}")
+        found[number] = path
+    missing = [f"{n}_*.sql" for n in NAMES if n not in found]
+    if missing:
+        raise ValueError(f"{folder}에 {', '.join(missing)}이 없다")
+    result = {}
+    for number, path in found.items():
+        # Flyway가 파일마다 트랜잭션을 연다. 줄바꿈을 맞춰 Windows에서 만들어도 같은 내용이 되게 한다
+        text = re.sub(r"^(BEGIN|COMMIT);[ \t]*(\n|\Z)", "", path.read_text(encoding="utf-8"), flags=re.M)
+        if not text.strip():
+            raise ValueError(f"{path.name}이 비어 있다")
+        if number in NAMES and not VERSION.match(text):
+            raise ValueError(f"{path.name}이 DB v6.0이 아니다. 첫 줄을 확인한다")
+        result[NAMES.get(number, f"V20261229{int(number) - 1:04d}__db_{number}.sql")] = text.encode()
+    return result
+
+
+def changes(old, new):
+    """이미 넣은 파일은 그대로 두고 뒤에 더하기만 했는지 본다. 더한 파일 이름을 돌려준다."""
+    broken = sorted(name for name in old if new.get(name) != old[name])
+    if broken:
+        raise ValueError("이미 넣은 파일이 바뀌었거나 빠졌다: " + ", ".join(broken)
+                         + "\n고칠 내용은 새 번호의 SQL 파일로 더한다(apps/backend/README.md \"업무 표 SQL 넣기\")")
+    added = sorted(set(new) - set(old))
+    if old and added and added[0] < max(old):
+        raise ValueError(f"{added[0]}의 번호가 이미 넣은 {max(old)}보다 앞이다. 더 큰 번호를 쓴다")
+    return added
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("folder")
+    parser.add_argument("--context", required=True, help="kubectl config get-contexts의 이름. 다른 클러스터에 넣지 않도록 꼭 적는다")
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+
+    def kubectl(*command, stdin=None):
+        r = subprocess.run(["kubectl", "--context", args.context, "-n", NAMESPACE, *command], input=stdin, capture_output=True)
+        if r.returncode:
+            raise ValueError("kubectl 실패: " + r.stderr.decode(errors="replace").strip())
+        return r.stdout
+
+    new = migrations(args.folder)
+    current = kubectl("get", "secret", SECRET, "--ignore-not-found", "-o", "json")
+    old = {k: base64.b64decode(v) for k, v in (json.loads(current).get("data") or {}).items()} if current.strip() else {}
+    added = changes(old, new)
+    print(f"클러스터 {args.context}, {NAMESPACE}/{SECRET}")
+    for name, content in sorted(new.items()):
+        print(f"  {'추가' if name in added else '그대로'}  {name} ({len(content):,}바이트)")
+    if not added:
+        print("바뀐 것이 없다")
+    elif not args.apply:
+        print("아직 넣지 않았다. 넣으려면 --apply를 붙인다")
+    else:
+        # 내용을 명령줄이나 임시 파일에 남기지 않고 표준 입력으로 넘긴다
+        secret = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "metadata": {"name": SECRET, "namespace": NAMESPACE},
+                  "data": {k: base64.b64encode(v).decode() for k, v in new.items()}}
+        kubectl("replace" if current.strip() else "create", "-f", "-", stdin=json.dumps(secret).encode())
+        print("넣었다. 백엔드가 떠 있으면 다시 띄운다(apps/backend/README.md)" if old else "넣었다")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        main()
+    except (ValueError, OSError) as e:
+        sys.exit(f"멈춤: {e}")
