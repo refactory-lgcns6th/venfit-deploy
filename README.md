@@ -91,17 +91,17 @@
 | `argocd` | 같은 네임스페이스 | 같은 네임스페이스, DNS, 443(쿠버네티스 API, GitHub, Helm 저장소, Slack. 온프레미스·메타데이터 제외). Argo Rollouts만 Elasticsearch 9200 |
 
 - 대역(10.30.0.0/16, 10.40.0.0/16)은 venfit-infra-customer의 `vpc_cidr`, `onprem_cidr` 기본값이다. Keycloak 주소 10.40.0.10은 `demo_onprem.tf`의 `demo_onprem_ip`, 8443은 `keycloak_port`다. 바뀌면 같이 고친다.
-- 172.20.0.0/16과 10.100.0.0/16은 클러스터 서비스 주소 대역이다. EKS가 둘 중 하나를 고르므로 에이전트, PDF 변환, 웹 탐색, Neo4j 파드의 바깥 443에서 둘 다 뺀다. 다른 대역을 쓰게 되면 같이 고친다.
+- 172.20.0.0/16과 10.100.0.0/16은 클러스터 서비스 주소 대역이다. EKS가 둘 중 하나를 고르므로 에이전트, PDF 변환, 웹 탐색, Neo4j, Jenkins 빌드·푸시 파드의 바깥 443에서 둘 다 뺀다. 다른 대역을 쓰게 되면 같이 고친다.
 - 새 통신이 필요하면 이 파일에 규칙을 더하는 PR을 올린다. 정책이 없으면 막힌다.
 - `kube-system`, `external-secrets`, `elastic-system`에는 정책을 두지 않는다(인프라가 설치한 도구). 아래 격리도 여기서는 되지 않는다.
 
 ### 파드 격리
 
-감염이 의심되는 파드는 지우지 않고 통신만 끊는다. 지우면 조사할 것이 없어진다.
+감염이 의심되는 파드는 지우지 않고 통신만 끊는다. 지우면 조사할 것이 없어진다. 평일 18:00에 노드가 꺼지면 격리한 파드도 사라지므로 그 전에 로그를 저장한다.
 
-1. `kubectl -n <네임스페이스> label pod <파드> venfit.io/quarantine=true`: 허용 정책에서 모두 빠져 들어오고 나가는 새 통신이 막힌다. 로그와 `exec`은 그대로 된다.
-2. `kubectl -n <네임스페이스> label pod <파드> app.kubernetes.io/name-`: 서비스와 배포에서 빠지고 새 파드가 대신 뜬다(이 라벨로 파드를 고르는 앱만).
-3. 이미 열려 있던 연결은 남을 수 있다. `exec`으로 연결을 보고, 남아 있으면 로그를 저장한 뒤 파드를 지운다.
+1. `kubectl -n <네임스페이스> label pod <파드> venfit.io/quarantine=true`: 허용 정책에서 모두 빠져 들어오고 나가는 새 통신이 막힌다. 로그와 `exec`은 그대로 된다(Java 앱 이미지에는 셸이 없어 `exec`을 쓸 수 없다).
+2. `kubectl -n <네임스페이스> label pod <파드> app.kubernetes.io/name-`: 서비스와 배포에서 빠지고 새 파드가 대신 뜬다(이 라벨로 파드를 고르는 앱만). StatefulSet(Neo4j 등)은 격리한 파드를 지워야 새 파드가 뜬다.
+3. 이미 열려 있던 연결은 남을 수 있다. `kubectl -n <네임스페이스> debug -it <파드> --image=busybox:1.38.0 -- netstat -tn`으로 연결을 보고, 남아 있으면 로그를 저장한 뒤 파드를 지운다.
 4. 조사가 끝나면 파드를 지운다.
 
 새 정책의 `podSelector`에도 `{key: venfit.io/quarantine, operator: DoesNotExist}`를 넣는다. 빠뜨리면 `check`가 실패한다.

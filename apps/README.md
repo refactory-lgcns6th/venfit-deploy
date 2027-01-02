@@ -37,7 +37,7 @@
 
 지킬 것 (작업 지시 v6: 영역 3개, t3.large 노드 6대, 평일 09~18시만 노드가 켜짐)
 
-자동 검사(`scripts/check_rules.py`)가 업무 네임스페이스(`venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`)의 워크로드마다 아래 1~7을 본다(6은 렌더 결과 전체). 어기면 PR을 병합할 수 없다.
+자동 검사(`scripts/check_rules.py`)가 업무 네임스페이스(`venfit-app`, `venfit-erp`, `venfit-agent`, `venfit-crawl`)의 워크로드마다 아래 1~8을 본다(6은 렌더 결과 전체, 8은 `NetworkPolicy`마다). 어기면 PR을 병합할 수 없다.
 
 | # | 규칙 | 왜 |
 |---|---|---|
@@ -48,6 +48,7 @@
 | 5 | 2개 이상이면 같은 파드를 고르는 `PodDisruptionBudget` | 노드 비우기(장애 전환 시험, Spot → 온디맨드 교체) 때 한꺼번에 내려가지 않게 |
 | 6 | Anthropic API 키 환경 변수 금지, `LLM_PROVIDER`는 `bedrock`만 | EKS는 Bedrock만 쓴다. 키는 노트북 `.env`에만 |
 | 7 | 이미지는 다이제스트(`@sha256:`)로만 | 같은 이름에 다른 이미지가 올라가도 모르고 배포되는 일을 막는다. 게이트를 통과해 올린 바로 그 이미지만 배포 |
+| 8 | `NetworkPolicy`의 허용 정책은 `podSelector`에서 `venfit.io/quarantine` 라벨이 있는 파드를 뺌 | 감염이 의심되는 파드에 라벨을 붙이면 통신이 막히게(루트 README "파드 격리") |
 
 - 웹·백엔드·에이전트는 2개 이상 돌린다. ERP 어댑터·Valkey·동기화·크롤러처럼 하나만 돌리는 것은 4·5번이 빠진다. ERP 어댑터는 메일이 두 번 나갈 수 있어 늘리지 않는다([`erp-adapter/`](erp-adapter/)).
 - 노드는 평일 18:00에 0대가 되고 08:50에 다시 뜬다. 앱은 다시 떠도 상태를 잃지 않게 만든다(상태는 RDS·S3에).
