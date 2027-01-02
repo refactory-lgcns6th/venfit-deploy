@@ -48,16 +48,21 @@ sub check {
   return "종류 없는 관계" if $s =~ /--|-\s*\[\s*(?:\]|\{)/;
   return "라벨 없는 노드" if $s =~ /\(\s*(?:\)|\{)/;
   # 절 이름을 변수로 쓰면 아래의 라벨 검사를 피할 수 있다. NOT·NULL·TRUE·FALSE는 괄호 친 식의 첫 낱말로는 쓸 수 있다
-  return "예약어를 변수 이름으로 씀" if $s =~ /[(\[]\s*(?:MATCH|MERGE|SET|DETACH|DELETE|WHERE|AND|OR|IS)\b|(?:\(|-\s*\[)\s*(?:NOT|NULL|TRUE|FALSE)\s*(?:[)\]{]|WHERE\b)/i;
+  return "예약어를 변수 이름으로 씀" if $s =~ /[(\[]\s*(?:MATCH|MERGE|SET|DETACH|DELETE|WHERE|AND|OR|IS)\b|(?:\(|-\s*\[)\s*(?:NOT|NULL|TRUE|FALSE)\s*(?:[)\]{]|WHERE\b)|\b(?:MATCH|MERGE|SET|DETACH|DELETE|WHERE|AND|OR|IS)\s*=/i;
   my (%declared, %named);
-  while ($s =~ /[\(\[]\s*([^\W\d]\w*)/g) { $declared{$1} = 1 }
-  while ($s =~ /\[\s*(\w*)\s*:\s*(\w+)/g) { return "스키마에 없는 관계 $2" unless $type{$2}; $named{$1} = 1 }
-  $s =~ s/(\[\s*\w*\s*):\s*\w+/$1/g;
-  while ($s =~ /([^\W\d]\w*)?\s*((?::\s*\w+)+)/g) {
-    my ($var, $ls) = ($1 // '', $2);
-    for my $l ($ls =~ /(\w+)/g) { return "스키마에 없는 라벨 $l" unless $label{$l} }
-    $named{$var} = 1;
+  # 변수의 라벨·종류는 MATCH·MERGE 패턴에 적은 것만 인정한다. WHERE NOT n:Part, SET n:Part, {x: (n:Part)}는 대상을 좁히지 않는다
+  return "괄호 짝이 맞지 않음" if $s =~ tr/(// != $s =~ tr/)// || $s =~ tr/[// != $s =~ tr/]//;
+  my $pat = $s;
+  1 while $pat =~ s/\{[^{}]*\}//g;
+  $pat =~ s/([(\[](?:[^()\[\]]++|(?1))*+[)\]])/my $g = $1; $g =~ s{\bWHERE\b.*}{)}is; $g/ge;   # (p:Part WHERE ...)
+  while ($pat =~ /\b(?:MATCH|MERGE)\b(.*?)(?=\b(?:MATCH|MERGE|WHERE|SET|DETACH|DELETE)\b|$)/gi) {
+    my $part = $1;
+    $named{$1} = 1 while $part =~ /[(\[]\s*(\w*)\s*:/g;
   }
+  while ($s =~ /[\(\[]\s*([^\W\d]\w*)/g) { $declared{$1} = 1 }
+  while ($s =~ /\[\s*(\w*)\s*:\s*(\w+)/g) { return "스키마에 없는 관계 $2" unless $type{$2} }
+  $s =~ s/(\[\s*\w*\s*):\s*\w+/$1/g;
+  while ($s =~ /:\s*(\w+)/g) { return "스키마에 없는 라벨 $1" unless $label{$1} }
   $s =~ s/:\s*\w+//g;
   return "알 수 없는 :" if $s =~ /:/;
   for my $v (keys %declared) { return "라벨·종류가 없는 변수 $v" unless $named{$v} || $clause{uc $v} }

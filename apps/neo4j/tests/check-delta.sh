@@ -25,12 +25,25 @@ MATCH (p:Part {code: 'A-1'})DETACH  DELETE p;
 MATCH (p:Part) WHERE (NOT p.old = true) AND (p.x IS NULL OR p.y = 1e-3) SET p.z = (1), p.w = [1, 2];
 MERGE (p:Part {code: 'a', f: [true]}) SET p.g = [false], p.h = [null], p.i = [true, false], p.j = 3 / 2;
 MERGE (p:Part {is: true}) SET p.is = 1;
+MATCH (p:Part {code: 'a'}) WHERE NOT p:부품 SET p:부품;
+MATCH (p:Part WHERE (p.x = 1))-[r:HAS_SPEC]->(s:Spec) MERGE (s)-[q:SAME_AS]->(:Spec {key: 'd'}) SET q.x = 1 DETACH DELETE p;
 // 설명 줄
 OK
 while IFS= read -r s; do [ -z "$s" ] || one no "$s"; done <<'NO'
 CREATE (n:Part {code: 'x'});
 MATCH (n) DETACH DELETE n;
 MATCH (p:Part) DELETE p;
+MATCH (n) WHERE NOT n:Part DETACH DELETE n;
+MATCH (n) WHERE n.x = 1 OR n:Part DETACH DELETE n;
+MATCH (n) WHERE NOT (n:Part) DETACH DELETE n;
+MATCH (n WHERE NOT (n:Part)) DETACH DELETE n;
+MATCH (n) SET n:Part;
+MATCH (n) MERGE (p:Part {x: (n:Part)}) DETACH DELETE n;
+MATCH (n), (p:Part {x: (n:Part)}) DETACH DELETE n;
+MATCH merge = (p:Part), (n) SET p.x = merge = (n:Part) DETACH DELETE n;
+MATCH ((p:Part) SET p.x = 1;
+MATCH (p:Part), (n) SET p.x = 1, n:Part;
+MATCH (a:Part)-[r]->(b:Part) WHERE (a)-[r:HAS_SPEC]->(b) SET r.x = 1;
 MATCH (p:Part)DELETE p;
 MATCH (p:Part) DETACH DELETE p DELETE p;
 MATCH (p:Part) SET p.x = 1e5x;
