@@ -57,12 +57,12 @@ ERP를 다른 브랜치로 바꾸면 DB 구조가 다를 수 있다. `down -v`�
 
 업무 표 SQL은 공개하지 않아 레포와 백엔드 이미지에 없다. 따로 받은 DB 설계 폴더(v6.0)를 알려 주면 화면과 백엔드도 함께 뜬다. 비워 두면 둘을 빼고 뜬다.
 
-1. `local/.env`의 `DB_SQL_DIR`에 `02_*.sql`, `03_*.sql`, `04_*.sql`이 있는 폴더를 절대 경로로 적는다. `local/.env`가 없으면 `python local/stack.py up`을 한 번 돌리면 생긴다.
+1. `local/.env`의 `DB_SQL_DIR`에 `02_*.sql`, `03_*.sql`, `04_*.sql`과 `migrations/`가 있는 폴더를 절대 경로로 적는다. `local/.env`가 없으면 `python local/stack.py up`을 한 번 돌리면 생긴다.
 2. `python local/stack.py up`
 3. 브라우저에서 http://localhost:8080 을 열고 `vdf-buyer`로 로그인한다. 벤핏 화면으로 돌아오면 된다.
 
 - 고치는 중인 코드는 `BACKEND_SRC`, `FRONTEND_SRC`로 띄운다. 같은 이미지를 `docker build`로 만드므로 클러스터와 같은 조건(사용자 번호, 읽기 전용 파일, 메모리 제한)에서 돈다.
-- 받은 SQL은 `local/.sql/`에 복사된다. 커밋되지 않는다. `05_*.sql`부터의 추가 파일(초기 데이터 등)이 있으면 함께 적용된다.
+- 받은 SQL은 `local/.sql/`에 복사된다. 커밋되지 않는다. `05_*.sql`부터의 추가 파일(초기 데이터 등)과 `migrations/`의 증분이 있으면 함께 적용된다.
 - SQL을 넣는 규칙은 EKS와 같다([`apps/backend/README.md`](../apps/backend/README.md) "업무 표 SQL 넣기"). 받은 파일이 고쳐졌거나 옛 판(v5.6, v5.7)으로 띄운 적이 있으면 `python local/stack.py down -v`로 데이터를 지우고 다시 띄운다. 지우지 않으면 백엔드가 뜨지 않는다.
 
 #### 백엔드와 에이전트 연결
