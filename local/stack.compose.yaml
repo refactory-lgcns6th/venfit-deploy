@@ -1,0 +1,351 @@
+# 노트북 통합 실행 환경. 전체 서비스를 한 번에 띄워 연결을 시험한다. 실행과 확인은 local/stack.py(README "전체 한 번에 띄우기").
+# 앱 이미지는 각 앱 레포의 main에서 바로 빌드한다. 다른 브랜치나 로컬 폴더는 local/.env의 *_SRC로 바꾼다.
+# 포트는 모두 내 컴퓨터(127.0.0.1)에서만 붙을 수 있다. 가상 데이터만 넣는다.
+name: venfit-stack
+
+services:
+  # 이미지, 계정, 포트는 venfit-backend의 compose.yaml, .env.example과 같다. 노트북에서 띄운 백엔드가 그대로 붙는다
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16-trixie@sha256:c28c0b700f3f1b5eec14082b31ad6e7c8a566d14386323609c615315e7c0ffc8
+    environment:
+      POSTGRES_DB: venfit
+      POSTGRES_USER: venfit
+      POSTGRES_PASSWORD: local-only
+    ports:
+      - "127.0.0.1:15432:5432"
+    configs:
+      - source: test-db
+        target: /docker-entrypoint-initdb.d/test-db.sql
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # 처음 초기화하는 동안의 임시 서버는 TCP를 받지 않으므로 -h로 확인한다
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "venfit"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  neo4j:
+    extends: {file: compose.yaml, service: neo4j}
+
+  keycloak:
+    extends: {file: keycloak.compose.yaml, service: keycloak}
+
+  # 회사 메일 서버 역할. 밖으로 나가는 메일은 없다. 받은 메일은 http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.35.1 # venfit-infra-customer의 시연 메일 서버와 같은 값
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+  # 고객사 ERP 역할(VDF). 서비스 5개를 한 컨테이너에서 띄워 Kafka가 필요 없다. 시연 데이터는 볼륨이 비어 있을 때만 들어간다
+  vdf:
+    build:
+      context: ${MOCK_ERP_SRC:-https://github.com/refactory-lgcns6th/venfit-mock-erp.git#main:mock_companies}
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MOCK_ERP_DATA=/data
+        WORKDIR /app
+        COPY requirements.txt .
+        RUN pip install --no-cache-dir -r requirements.txt
+        COPY . .
+        RUN useradd -r -u 10001 erp && mkdir -p /data && chown erp /data
+        USER erp
+        CMD ["python", "-B", "run.py", "vdf", "--host", "0.0.0.0"]
+    environment:
+      VDF_SEED: "1"
+      # 토큰의 발급자는 노트북 주소, 공개 키는 컨테이너끼리의 주소로 받는다
+      ERP_TOKEN_ISSUER: http://localhost:8180/realms/venfit-demo
+      ERP_TOKEN_JWKS_URL: http://keycloak:8080/realms/venfit-demo/protocol/openid-connect/certs
+      VDF_SMTP_HOST: mailpit
+      VDF_MAILPIT_URL: http://mailpit:8025
+    ports:
+      - "127.0.0.1:8100:8100" # 직원 화면
+      - "127.0.0.1:8101:8101" # 벤핏이 부르는 API
+    volumes:
+      - vdf-data:/data
+    depends_on:
+      keycloak: {condition: service_healthy}
+      mailpit: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; [u.urlopen(f'http://127.0.0.1:{p}/health', timeout=2) for p in (8100, 8101, 8111, 8112, 8113)]"]
+      interval: 5s
+      timeout: 12s
+      retries: 20
+
+  # 사용자, 읽기 전용 파일, 메모리 제한은 apps/erp-adapter/deployment.yaml과 같게 둔다
+  erp-adapter:
+    build:
+      context: ${ERP_ADAPTER_SRC:-https://github.com/refactory-lgcns6th/venfit-backend.git#main:erp-adapter}
+    environment:
+      TZ: Asia/Seoul
+      ERP_TYPE: VDF
+      ERP_SITE_CODE: IC
+      ERP_BASE_URL: http://vdf:8101
+      MAIL_MAILBOX_ID: purchase
+    ports:
+      - "127.0.0.1:8090:8090"
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    depends_on:
+      vdf: {condition: service_healthy}
+
+  # 어댑터 이미지에는 셸이 없어 상태 확인을 여기서 한다
+  erp-adapter-ready:
+    image: alpine/socat:1.8.0.3@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde6368939ed70100c5385b015e
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    network_mode: service:erp-adapter
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8090/readyz"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  # 업체 후보를 찾는 상품 색인(T-07). 버전은 observability/elastic/elasticsearch.yaml과 같다.
+  # 형태소 분석기(nori)는 넣지 않았다. 내려받는 시간이 들고 시험 자료는 낱말이 띄어져 있어 기본 분석기로 찾는다
+  elasticsearch:
+    profiles: [backend]
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0@sha256:af6b869f3145a0f58406a780a6a212e50f54ab52f7eee94b402790d45858cb17
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false" # 내 컴퓨터에서만 붙을 수 있다
+      xpack.ml.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      cluster.routing.allocation.disk.threshold_enabled: "false" # 노트북 디스크가 거의 차도 쓰기를 막지 않는다
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD", "curl", "-fsSo", "/dev/null", "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  # SQS 대용. 메모리에만 있어 다시 켜면 비므로 상태를 확인할 때마다 큐가 있게 한다
+  aws:
+    profiles: [backend]
+    image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219 # venfit-central의 compose.yaml과 같은 값
+    environment: &aws-local
+      AWS_REGION: ap-northeast-2
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local-only
+      AWS_ENDPOINT_URL_SQS: http://aws:5000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import boto3; boto3.client('sqs', region_name='ap-northeast-2').create_queue(QueueName='venfit-pr-events')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # 쿠버네티스 서비스 계정 토큰 자리. 백엔드와 에이전트가 서로 부를 때 붙이는 토큰 파일과, 에이전트가 확인할 공개 키를 준다
+  cluster-tokens:
+    image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219 # 서명 라이브러리가 들어 있어 같은 이미지를 쓴다
+    entrypoint: ["python", "-u", "/cluster_tokens.py"]
+    init: true
+    environment:
+      ISSUER: http://cluster-tokens:8000
+      AUDIENCE: venfit-agent
+      SUBJECT: system:serviceaccount:venfit-app:backend
+      TOOLS_LOCAL_TOKEN: ${TOOLS_LOCAL_TOKEN:-}
+    volumes:
+      - ./cluster_tokens.py:/cluster_tokens.py:ro
+      - agent-api-token:/tokens/agent-api
+      - tool-api-token:/tokens/tool-api
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/keys', timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  # 업무 표 SQL이 있을 때만 띄운다(local/.env의 DB_SQL_DIR). 사용자, 읽기 전용 파일, 메모리 제한은 apps/backend/rollout.yaml과 같게 둔다
+  backend:
+    profiles: [backend]
+    build:
+      context: ${BACKEND_SRC:-https://github.com/refactory-lgcns6th/venfit-backend.git#main}
+    environment:
+      <<: *aws-local
+      TZ: Asia/Seoul
+      # 쿠버네티스가 없어 도구 API(8081)를 부른 쪽을 정해 둔 토큰으로 확인한다(백엔드의 local 프로필)
+      SPRING_PROFILES_ACTIVE: local
+      TOOLS_LOCAL_TOKEN: ${TOOLS_LOCAL_TOKEN:-}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/venfit
+      SPRING_DATASOURCE_USERNAME: venfit
+      SPRING_DATASOURCE_PASSWORD: local-only
+      # 업무 표 SQL은 공개하지 않아 밖에서 붙인다(local/stack.py가 만든다). 두 값은 apps/backend/rollout.yaml과 같게 둔다
+      SPRING_FLYWAY_LOCATIONS: classpath:db/migration,filesystem:/sql
+      SPRING_FLYWAY_OUT_OF_ORDER: "true"
+      TENANT_ID: 00000000-0000-4000-8000-0000000000c1
+      # 브라우저가 보는 주소. 화면 개발 서버로 볼 때만 local/.env에서 바꾼다(README.md "화면을 고치면서 보기")
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:-}
+      # 브라우저 요청이 Docker의 내부 주소로 보인다. 포트는 127.0.0.1에만 열려 있다
+      ALLOWED_CLIENT_CIDRS: 0.0.0.0/0
+      OIDC_ISSUER: http://localhost:8180/realms/venfit-demo
+      OIDC_CLIENT_ID: venfit-backend
+      OIDC_CLIENT_SECRET: ${VENFIT_BACKEND_CLIENT_SECRET:-}
+      ERP_TYPE: VDF
+      ERP_SITE_CODE: IC
+      SVC_ERP_VDF_READ_CLIENT_SECRET: ${SVC_ERP_VDF_READ_CLIENT_SECRET:-}
+      ERP_ADAPTER_URL: http://erp-adapter:8090
+      MAIL_INTERNAL_DOMAINS: vdf.example
+      MAIL_MAILBOX_ID: purchase
+      # 회신 수집. 평일 09~18시에 5분마다 돈다
+      VENFIT_MAIL_POLL_ENABLED: "true"
+      # ERP 접수 결과 자동 확인. 1분마다 돈다
+      VENFIT_HANDOFF_POLL_ENABLED: "true"
+      # ERP에서 삭제된 구매요청 확인. 평일 09~17시 정각마다 돈다
+      VENFIT_PURCHASE_DELETIONCHECKENABLED: "true"
+      # 구매요청 등록 이벤트. 등록하면 이 큐를 거쳐 추천 작업이 만들어진다
+      PR_EVENTS_QUEUE_URL: http://aws:5000/123456789012/venfit-pr-events
+      # 업체 후보 찾기(T-07)와 규격 비교(T-25). local/.env의 NEO4J_URI는 노트북에서 보는 주소라 여기서는 쓰지 않는다
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: ${NEO4J_USER:-}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
+      # 아래 agent와 같은 값이어야 한다. 다르면 T-07이 거절한다
+      TERM_EMBEDDING_MODEL_ID: &embedding amazon.titan-embed-text-v2:0
+      TERM_EMBEDDING_DIMENSION: "1024"
+      AGENT_API_URL: http://agent:8000
+      AGENT_API_TOKEN_FILE: /var/run/secrets/venfit-agent/token
+      # 만들어진 작업을 에이전트에 넘긴다. 에이전트가 받지 못하는 작업은 실패로 끝나므로 받을 수 있을 때 local/.env에서 켠다
+      AGENT_RUNS_ENABLED: ${AGENT_RUNS_ENABLED:-false}
+      # 넘길 작업. apps/backend/rollout.yaml과 같은 값. 목록에 없는 작업은 PENDING으로 기다린다
+      AGENT_RUN_TASKS: ${AGENT_RUN_TASKS:-QUOTE_COMPARE}
+    volumes:
+      - ./.sql:/sql:ro
+      - agent-api-token:/var/run/secrets/venfit-agent:ro
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    depends_on:
+      postgres: {condition: service_healthy}
+      erp-adapter-ready: {condition: service_healthy}
+      aws: {condition: service_healthy}
+      elasticsearch: {condition: service_healthy}
+      neo4j: {condition: service_healthy}
+      cluster-tokens: {condition: service_healthy}
+
+  # 토큰의 발급자가 localhost:8180이라 백엔드 컨테이너 안에서도 그 주소가 Keycloak으로 가야 한다. 백엔드와 네트워크를 함께 쓴다.
+  # 백엔드 이미지에는 셸이 없어 상태 확인도 여기서 한다
+  backend-idp:
+    profiles: [backend]
+    image: alpine/socat:1.8.0.3@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde6368939ed70100c5385b015e
+    command: ["TCP-LISTEN:8180,fork,reuseaddr", "TCP:keycloak:8080"]
+    network_mode: service:backend
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 6s
+      retries: 40
+
+  # 사용자, 읽기 전용 파일, 메모리 제한은 apps/frontend/rollout.yaml과 같게 둔다
+  frontend:
+    profiles: [backend]
+    build:
+      context: ${FRONTEND_SRC:-https://github.com/refactory-lgcns6th/venfit-frontend.git#main}
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  # 배포의 ALB 자리. 경로 규칙은 apps/frontend/ingress.yaml과 같게 둔다
+  gateway:
+    profiles: [backend]
+    image: nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    ports:
+      - "127.0.0.1:8080:80"
+    configs:
+      - source: gateway
+        target: /etc/nginx/conf.d/default.conf
+    depends_on:
+      frontend: {condition: service_healthy}
+      backend-idp: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/readyz"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  agent:
+    build:
+      context: ${AGENT_SRC:-https://github.com/refactory-lgcns6th/venfit-agent.git#main}
+      dockerfile_inline: |
+        FROM python:3.13-slim
+        ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        WORKDIR /app
+        COPY requirements.txt .
+        RUN pip install --no-cache-dir -r requirements.txt
+        COPY src/ src/
+        CMD ["python", "-m", "uvicorn", "venfit_agent.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "30"]
+    environment:
+      TZ: Asia/Seoul
+      # 노트북은 Anthropic API, EKS는 Bedrock(apps/agent/rollout.yaml). 키를 비워도 서버는 뜬다
+      LLM_PROVIDER: anthropic
+      LLM_MODEL_DEFAULT: claude-haiku-5-5
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # 이름은 apps/agent/rollout.yaml과 같다
+      TOOL_API_URL: http://backend:8081/tools/v1
+      TOOL_API_TOKEN_FILE: /var/run/secrets/venfit/token
+      CALLER_TOKEN_ISSUER: http://cluster-tokens:8000
+      CALLER_TOKEN_AUDIENCE: venfit-agent
+      CALLER_ALLOWED_SUBJECT: system:serviceaccount:venfit-app:backend
+      # 노트북에서는 가짜 벡터를 만들고 모델 이름만 맞춘다
+      TERM_EMBEDDING_MODEL_ID: *embedding
+    volumes:
+      - tool-api-token:/var/run/secrets/venfit:ro
+    depends_on:
+      cluster-tokens: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:8000:8000"
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+configs:
+  gateway:
+    content: |
+      server {
+        listen 80;
+        # 컨테이너를 다시 만들어 주소가 바뀌어도 이름으로 다시 찾는다
+        resolver 127.0.0.11 valid=5s;
+        set $$backend http://backend:8080;
+        set $$frontend http://frontend:8080;
+        proxy_set_header Host $$http_host;
+        proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+        # 채팅 답변(SSE)을 모으지 않고 바로 보낸다. 기다리는 시간은 ALB와 같게 둔다
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        client_max_body_size 0;
+        location = /api { proxy_pass $$backend; }
+        location /api/ { proxy_pass $$backend; }
+        location / { proxy_pass $$frontend; }
+      }
+  # 백엔드 시험은 개발 데이터와 나눈 DB를 쓴다(venfit-backend docker/postgres/test-db.sql)
+  test-db:
+    content: CREATE DATABASE venfit_test;
+
+volumes:
+  agent-api-token:
+  tool-api-token:
+  postgres-data:
+  elasticsearch-data:
+  neo4j-data:
+  vdf-data:

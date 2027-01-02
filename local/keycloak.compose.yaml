@@ -1,0 +1,32 @@
+# 노트북 개발용 Keycloak(작업 지시 v11 PR E2). realm 파일은 sso 레포의 고정된 커밋(versions.env의 SSO_REF)에서 받는다.
+# 노트북에서는 http만 쓴다(발급자 http://localhost:8180/realms/venfit-demo). 내 컴퓨터에서만 붙을 수 있다(127.0.0.1).
+# 비밀 값은 local/.env에 채운다(README). realm은 처음 뜰 때만 가져온다. 커밋을 바꾸면 down 뒤 다시 up --build.
+#
+#   docker compose --env-file versions.env --env-file local/.env -f local/keycloak.compose.yaml up -d --build --wait
+name: venfit-local-idp
+services:
+  keycloak:
+    build:
+      context: ${SSO_SRC:-https://github.com/refactory-lgcns6th/sso.git#${SSO_REF:?versions.env를 --env-file로 준다}}
+      # 이미지는 venfit-infra-customer keycloak_image와 같은 값. 로그인 시험 코드는 local/stack.py가 꺼내 쓴다
+      dockerfile_inline: |
+        FROM quay.io/keycloak/keycloak:26.8.2
+        COPY realm-venfit-demo.json /opt/keycloak/data/import/
+        COPY tests/token_test.py /opt/venfit/
+    command: [start-dev, --import-realm]
+    ports:
+      - "127.0.0.1:8180:8080"
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?local/.env를 채운다}
+      VENFIT_BACKEND_CLIENT_SECRET: ${VENFIT_BACKEND_CLIENT_SECRET:?local/.env를 채운다}
+      SVC_ERP_VDF_READ_CLIENT_SECRET: ${SVC_ERP_VDF_READ_CLIENT_SECRET:?local/.env를 채운다}
+      SVC_ERP_DODAM_READ_CLIENT_SECRET: ${SVC_ERP_DODAM_READ_CLIENT_SECRET:?local/.env를 채운다}
+      # 노트북에서만 여는 http 로그인 주소(화면 개발 서버, 백엔드). sso 레포의 compose.yaml과 같은 값
+      LOCAL_REDIRECT_FRONTEND: http://localhost:3000/*
+      LOCAL_REDIRECT_BACKEND: http://localhost:8080/*
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/venfit-demo HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
