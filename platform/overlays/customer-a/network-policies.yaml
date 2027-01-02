@@ -8,6 +8,7 @@
 #   3. 네임스페이스 사이와 바깥은 필요한 것만 (<ns>-traffic)
 #   4. 온프레미스의 ERP·메일로는 venfit-erp만 나간다. 백엔드는 IdP(Keycloak) 주소 하나의 8443으로만 나간다
 #   5. venfit-crawl은 VPC 안·클러스터 서비스·온프레미스·메타데이터 주소(169.254.169.254)를 막는다
+#   6. 허용 정책은 모두 라벨 venfit.io/quarantine이 있는 파드를 뺀다. 라벨을 붙이면 기본 거부만 남는다(README "파드 격리")
 # 포트는 앱이 정해지면 좁힌다. 지금은 네임스페이스 단위로만 연다.
 #
 # 통신 그림
@@ -18,8 +19,9 @@
 #   venfit-erp → 온프레미스(ERP·메일)
 #   백엔드 파드 → 온프레미스 IdP(Keycloak 8443, 로그인·토큰 교환)
 #   웹 탐색을 뺀 업무 네임스페이스 → observability(추적·로그)
+#   cicd·argocd는 다른 네임스페이스에서 받지 않는다. Argo Rollouts 컨트롤러만 observability의 Elasticsearch(9200)로 나간다
 
-# ---------- 1·2. 모든 업무 네임스페이스 공통 ----------
+# ---------- 1·2. 공통 ----------
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -48,10 +50,20 @@ spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
+metadata: {name: default-deny, namespace: cicd}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: argocd}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
 metadata: {name: allow-dns-and-same-namespace, namespace: venfit-app}
 spec:
   podSelector: # Neo4j·백엔드 파드는 뺀다. 정책은 더해지기만 해서 여기 들어가면 apps/neo4j와 backend-same-namespace의 제한이 소용없다
-    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [neo4j, backend]}]
+    matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}, {key: app.kubernetes.io/name, operator: NotIn, values: [neo4j, backend]}]
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{podSelector: {}}]
@@ -67,7 +79,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: backend-same-namespace, namespace: venfit-app}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: backend}}
+  podSelector: {matchLabels: {app.kubernetes.io/name: backend}, matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{podSelector: {}}]
@@ -83,7 +95,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: allow-dns-and-same-namespace, namespace: venfit-erp}
 spec:
-  podSelector: {}
+  podSelector: {matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{podSelector: {}}]
@@ -99,7 +111,7 @@ kind: NetworkPolicy
 metadata: {name: allow-dns-and-same-namespace, namespace: venfit-agent}
 spec:
   podSelector: # PDF 변환 파드는 뺀다. 정책은 더해지기만 해서 여기 들어가면 pdf-converter-traffic의 제한이 소용없다
-    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [pdf-converter]}]
+    matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}, {key: app.kubernetes.io/name, operator: NotIn, values: [pdf-converter]}]
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{podSelector: {}}]
@@ -114,7 +126,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: allow-dns-and-same-namespace, namespace: venfit-crawl}
 spec:
-  podSelector: {}
+  podSelector: {matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{podSelector: {}}]
@@ -129,7 +141,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: allow-dns-and-same-namespace, namespace: observability}
 spec:
-  podSelector: {}
+  podSelector: {matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{podSelector: {}}]
@@ -149,7 +161,7 @@ kind: NetworkPolicy
 metadata: {name: app-traffic, namespace: venfit-app}
 spec:
   podSelector: # Neo4j 파드는 뺀다. 정책은 더해지기만 해서 여기 들어가면 apps/neo4j의 제한이 소용없다
-    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [neo4j]}]
+    matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}, {key: app.kubernetes.io/name, operator: NotIn, values: [neo4j]}]
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{ipBlock: {cidr: 10.30.0.0/16}}]
@@ -171,7 +183,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: backend-tools-from-agent, namespace: venfit-app}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: backend}}
+  podSelector: {matchLabels: {app.kubernetes.io/name: backend}, matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -185,7 +197,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: backend-to-keycloak, namespace: venfit-app}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: backend}}
+  podSelector: {matchLabels: {app.kubernetes.io/name: backend}, matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Egress]
   egress:
     - to: [{ipBlock: {cidr: 10.40.0.10/32}}]
@@ -197,7 +209,7 @@ kind: NetworkPolicy
 metadata: {name: agent-traffic, namespace: venfit-agent}
 spec:
   podSelector: # PDF 변환 파드는 뺀다. 정책은 더해지기만 해서 여기 들어가면 pdf-converter-traffic의 제한이 소용없다
-    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [pdf-converter]}]
+    matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}, {key: app.kubernetes.io/name, operator: NotIn, values: [pdf-converter]}]
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -216,7 +228,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: agent-to-db, namespace: venfit-agent}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: agent}}
+  podSelector: {matchLabels: {app.kubernetes.io/name: agent}, matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Egress]
   egress:
     - to:
@@ -231,7 +243,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: pdf-converter-traffic, namespace: venfit-agent}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: pdf-converter}}
+  podSelector: {matchLabels: {app.kubernetes.io/name: pdf-converter}, matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -251,7 +263,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: erp-traffic, namespace: venfit-erp}
 spec:
-  podSelector: {}
+  podSelector: {matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -267,7 +279,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: crawl-traffic, namespace: venfit-crawl}
 spec:
-  podSelector: {}
+  podSelector: {matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -283,7 +295,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: observability-traffic, namespace: observability}
 spec:
-  podSelector: {}
+  podSelector: {matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -304,10 +316,82 @@ metadata: {name: allow-to-elasticsearch, namespace: observability}
 spec:
   podSelector:
     matchLabels: {elasticsearch.k8s.elastic.co/cluster-name: venfit-logs}
+    matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]
   policyTypes: [Ingress]
   ingress:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: elastic-system}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
           podSelector: {matchLabels: {app.kubernetes.io/name: argo-rollouts}}
+      ports: [{protocol: TCP, port: 9200}]
+---
+# Jenkins 컨트롤러: 같은 네임스페이스의 빌드 파드에서만 받는다(8080, 50000). 화면은 port-forward로 본다.
+# 쿠버네티스 API와 바깥(GitHub, 플러그인)은 443으로 나간다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jenkins-controller, namespace: cicd}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: jenkins-controller}, matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 50000}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# 빌드·푸시 파드: 앱 레포의 코드를 실행한다. 컨트롤러와 바깥 443(레지스트리, ECR, S3, GitHub)으로만 나간다.
+# 바깥 80은 닫는다. 이미지 빌드에서 http 저장소를 쓰면 막힌다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jenkins-build, namespace: cicd}
+spec:
+  podSelector:
+    matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}, {key: app.kubernetes.io/component, operator: NotIn, values: [jenkins-controller]}]
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: jenkins-controller}}}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 50000}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.30.0.0/16, 10.40.0.0/16, 172.20.0.0/16, 10.100.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# Argo CD·Argo Rollouts: 같은 네임스페이스에서만 받는다. 화면은 port-forward로 본다.
+# 쿠버네티스 API와 바깥(GitHub, Helm 저장소, Slack)은 443으로 나간다.
+# Argo CD 차트가 만드는 정책은 venfit-infra-customer에서 끈다. 켜져 있으면 화면 서버가 모든 곳에 열린다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: argocd-traffic, namespace: argocd}
+spec:
+  podSelector: {matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.40.0.0/16, 169.254.169.254/32]}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# 카나리 오류율 조회. 받는 쪽은 위 allow-to-elasticsearch
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rollouts-to-elasticsearch, namespace: argocd}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: argo-rollouts}, matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+          podSelector: {matchLabels: {elasticsearch.k8s.elastic.co/cluster-name: venfit-logs}}
       ports: [{protocol: TCP, port: 9200}]

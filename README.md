@@ -86,11 +86,25 @@
 | `venfit-erp` | `venfit-app` | **온프레미스 10.40.0.0/16**, observability |
 | `venfit-crawl` | **백엔드 파드에서 8092만** | 바깥 80·443만(VPC 안·클러스터 서비스·온프레미스·메타데이터 제외) |
 | `observability` | 업무 네임스페이스(`venfit-crawl` 제외) | VPC 안 443·5432(쿠버네티스 API, Phoenix·Grafana DB), 바깥 443(S3·CloudWatch·Slack) |
+| `cicd`의 Jenkins 컨트롤러 | 같은 네임스페이스에서 8080·50000만 | DNS, 443(쿠버네티스 API, GitHub, 플러그인. 온프레미스·메타데이터 제외) |
+| `cicd`의 빌드·푸시 파드 | 없음 | DNS, 컨트롤러, 바깥 443만(레지스트리, ECR, S3, GitHub) |
+| `argocd` | 같은 네임스페이스 | 같은 네임스페이스, DNS, 443(쿠버네티스 API, GitHub, Helm 저장소, Slack. 온프레미스·메타데이터 제외). Argo Rollouts만 Elasticsearch 9200 |
 
 - 대역(10.30.0.0/16, 10.40.0.0/16)은 venfit-infra-customer의 `vpc_cidr`, `onprem_cidr` 기본값이다. Keycloak 주소 10.40.0.10은 `demo_onprem.tf`의 `demo_onprem_ip`, 8443은 `keycloak_port`다. 바뀌면 같이 고친다.
 - 172.20.0.0/16과 10.100.0.0/16은 클러스터 서비스 주소 대역이다. EKS가 둘 중 하나를 고르므로 에이전트, PDF 변환, 웹 탐색, Neo4j 파드의 바깥 443에서 둘 다 뺀다. 다른 대역을 쓰게 되면 같이 고친다.
 - 새 통신이 필요하면 이 파일에 규칙을 더하는 PR을 올린다. 정책이 없으면 막힌다.
-- `cicd`, `argocd`, `kube-system`에는 정책을 두지 않는다(인프라가 설치한 도구).
+- `kube-system`, `external-secrets`, `elastic-system`에는 정책을 두지 않는다(인프라가 설치한 도구). 아래 격리도 여기서는 되지 않는다.
+
+### 파드 격리
+
+감염이 의심되는 파드는 지우지 않고 통신만 끊는다. 지우면 조사할 것이 없어진다.
+
+1. `kubectl -n <네임스페이스> label pod <파드> venfit.io/quarantine=true`: 허용 정책에서 모두 빠져 들어오고 나가는 새 통신이 막힌다. 로그와 `exec`은 그대로 된다.
+2. `kubectl -n <네임스페이스> label pod <파드> app.kubernetes.io/name-`: 서비스와 배포에서 빠지고 새 파드가 대신 뜬다(이 라벨로 파드를 고르는 앱만).
+3. 이미 열려 있던 연결은 남을 수 있다. `exec`으로 연결을 보고, 남아 있으면 로그를 저장한 뒤 파드를 지운다.
+4. 조사가 끝나면 파드를 지운다.
+
+새 정책의 `podSelector`에도 `{key: venfit.io/quarantine, operator: DoesNotExist}`를 넣는다. 빠뜨리면 `check`가 실패한다.
 
 ## 관측·점검 도구 (`argocd/apps/`, 네임스페이스 `observability`)
 
@@ -121,7 +135,7 @@ PR과 main 반영 때 `.github/workflows/check.yml`이 `scripts/check.sh`를 돌
 2. `platform/overlays/*`, `apps/*`(kustomization.yaml이 있는 폴더)가 렌더되는지(kustomize 5.8.3)
 3. 렌더 결과와 `argocd/`가 쿠버네티스 1.35 형식에 맞는지(kubeconform 0.8.0, Argo CD·External Secrets 형식 포함). 받은 형식 파일은 저장해 다시 쓰고, 내려받기 오류일 때만 3번까지 다시 해 본다
 4. 평문 `Secret`이 없는지(비밀 값은 `ExternalSecret`으로만)
-5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지. 규칙은 [apps/README.md](apps/README.md)
+5. 업무 파드 규칙(`scripts/check_rules.py`, PyYAML 6.0.5): 우선순위, 업무 라벨, 자원 요청, 영역 분산, 중단 예산, API 키 금지, 다이제스트 이미지, 네트워크 정책의 격리 라벨. 규칙은 [apps/README.md](apps/README.md)
 6. Neo4j 이미지가 `versions.env`와 같은지
 7. 그래프 변경분 검사기 시험(`apps/neo4j/tests/check-delta.sh`)
 8. 이미지 변경 PR 스크립트 시험(`scripts/test_open_image_pr.sh`)

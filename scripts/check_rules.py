@@ -8,6 +8,8 @@
   4. 2개 이상 돌리면 topology.kubernetes.io/zone 기준 topologySpreadConstraints
   5. 2개 이상 돌리면 같은 파드를 고르는 PodDisruptionBudget
   7. 모든 컨테이너 이미지를 다이제스트(@sha256:)로 지정(태그 배포 금지)
+렌더 결과의 NetworkPolicy마다
+  8. 무언가를 여는 정책은 격리 라벨(venfit.io/quarantine)이 있는 파드를 뺀다. 하나라도 빠뜨리면 격리한 파드에 그 통신이 남는다
 렌더 결과 전체와 argocd/ 에서
   6. Anthropic API 키 환경 변수 없음, LLM_PROVIDER 는 bedrock 만(EKS는 Bedrock만)
 
@@ -22,6 +24,7 @@ import yaml
 BUSINESS_NS = {"venfit-app", "venfit-erp", "venfit-agent", "venfit-crawl"}
 WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Rollout"}
 ZONE = "topology.kubernetes.io/zone"
+QUARANTINE = {"key": "venfit.io/quarantine", "operator": "DoesNotExist"}
 FORBIDDEN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY")
 
 
@@ -102,6 +105,13 @@ def main():
                     covered = True
             if not covered:
                 errors.append(f"{name}: {replicas}개를 돌리면 같은 파드를 고르는 PodDisruptionBudget을 둔다")
+
+    for _, d in rendered:
+        if d["kind"] != "NetworkPolicy":
+            continue
+        spec = d["spec"]
+        if (spec.get("ingress") or spec.get("egress")) and QUARANTINE not in spec["podSelector"].get("matchExpressions", []):
+            errors.append(f'NetworkPolicy/{d["metadata"]["name"]} ({d["metadata"].get("namespace")}): podSelector에서 venfit.io/quarantine 라벨이 있는 파드를 뺀다(DoesNotExist)')
 
     for path, d in rendered + extra:
         for env_name, value in walk_env(d):

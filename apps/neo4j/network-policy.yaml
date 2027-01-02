@@ -8,6 +8,7 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: neo4j
+    matchExpressions: [{key: venfit.io/quarantine, operator: DoesNotExist}] # 격리 라벨(README "파드 격리")
   policyTypes: [Ingress, Egress]
   ingress: # 그래프를 조회하는 백엔드 파드(graph_query)만. 라벨이 없으면 같은 네임스페이스여도 막힌다
     - from:
